@@ -1,0 +1,3 @@
+<?php
+// Eliminar categoría
+?>

@@ -1,0 +1,3 @@
+<?php
+// Factura de venta
+?>

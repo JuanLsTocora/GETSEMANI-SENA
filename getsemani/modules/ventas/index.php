@@ -1,0 +1,3 @@
+<?php
+// Historial de ventas
+?>

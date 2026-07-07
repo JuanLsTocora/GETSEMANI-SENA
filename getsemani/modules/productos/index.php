@@ -1,0 +1,3 @@
+<?php
+// Lista de productos
+?>
