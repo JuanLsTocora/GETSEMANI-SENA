@@ -1,410 +1,353 @@
 <?php
-/**
- * MÓDULO 7: INVENTARIO - VISTA PRINCIPAL (index.php)
- * Sistema POS GETSEMANÍ
- */
-
-// 1. Conexión a la Base de Datos
+// /modules/inventario/index.php
+// Se requiere la conexión a la base de datos para cargar los productos en los selects
 require_once '../../config/conexion.php';
-
-// Helper universal para obtener la variable de conexión sin importar su nombre en conexion.php
-function getConexionPOS() {
-    if (isset($GLOBALS['conexion'])) return $GLOBALS['conexion'];
-    if (isset($GLOBALS['pdo'])) return $GLOBALS['pdo'];
-    if (isset($GLOBALS['conn'])) return $GLOBALS['conn'];
-    if (isset($GLOBALS['db'])) return $GLOBALS['db'];
-    if (class_exists('Conexion') && method_exists('Conexion', 'conectar')) {
-        return Conexion::conectar();
-    }
-    return null;
-}
-$db = getConexionPOS();
-
-// 2. INTEGRACIÓN DE LA BARRA LATERAL / CABECERA GETSEMANÍ
 require_once '../../includes/header.php';
 require_once '../../includes/sidebar.php';
 require_once '../../includes/navbar.php';
-// Buscamos automáticamente el archivo que carga tu barra lateral y estilos generales
-if (file_exists('../../includes/header.php')) {
-    require_once '../../includes/header.php';
-} elseif (file_exists('../includes/header.php')) {
-    require_once '../includes/header.php';
-} elseif (file_exists('../../vistas/modulos/header.php')) {
-    require_once '../../vistas/modulos/header.php';
-} elseif (file_exists('header.php')) {
-    require_once 'header.php';
+
+// Obtener la lista de productos activos para los selects del formulario
+try {
+    $sentenciaProductos = $pdo->query("SELECT id, nombre, codigo, stock_actual FROM productos WHERE estado = 'Activo' ORDER BY nombre ASC");
+    $productos = $sentenciaProductos->fetchAll(PDO::FETCH_ASSOC);
+} catch (PDOException $e) {
+    $productos = [];
 }
-// NOTA: Si en tu módulo de "Productos" usas una línea diferente para cargar el menú lateral, colócala aquí arriba.
 ?>
 
-<!-- Estilos complementarios para tablas y alertas si no están en tu header -->
-<link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
-
-<style>
-    .badge-entrada { background-color: #198754 !important; color: white; }
-    .badge-salida { background-color: #dc3545 !important; color: white; }
-    .badge-ajuste { background-color: #fd7e14 !important; color: white; }
-</style>
-
-<div class="container-fluid py-4 px-3">
-    
-    <!-- Encabezado y Botones de Acción -->
-    <div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-3">
-        <div>
-            <h2 class="fw-bold mb-0 text-dark"><i class="fa-solid fa-boxes-stacked text-primary me-2"></i> Gestión de Inventario</h2>
-            <p class="text-muted mb-0">Control y auditoría del flujo físico de mercancías</p>
-        </div>
-        <div class="d-flex gap-2">
-            <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#modalMovimiento" onclick="abrirModal('Entrada')">
-                <i class="fa-solid fa-circle-plus me-1"></i> Entrada de Stock
+<div class="row mb-4 align-items-center">
+    <div class="col-md-6">
+        <h3 class="fw-bold text-dark"><i class="fa-solid fa-boxes-stacked text-dorado"></i> Control de Inventario</h3>
+        <p class="text-muted mb-0">Registra entradas, salidas, auditorías de stock y consulta el historial completo de movimientos.</p>
+    </div>
+    <div class="col-md-6 text-md-end mt-3 mt-md-0">
+        <div class="btn-group shadow-sm" role="group">
+            <button class="btn btn-success fw-bold px-3" onclick="prepararMovimiento('Entrada')" data-bs-toggle="modal" data-bs-target="#modalMovimiento">
+                <i class="fa-solid fa-circle-plus me-2"></i> Entrada
             </button>
-            <button class="btn btn-danger" data-bs-toggle="modal" data-bs-target="#modalMovimiento" onclick="abrirModal('Salida')">
-                <i class="fa-solid fa-circle-minus me-1"></i> Salida de Stock
+            <button class="btn btn-danger fw-bold px-3" onclick="prepararMovimiento('Salida')" data-bs-toggle="modal" data-bs-target="#modalMovimiento">
+                <i class="fa-solid fa-circle-minus me-2"></i> Salida
             </button>
-            <button class="btn btn-warning text-dark fw-semibold" data-bs-toggle="modal" data-bs-target="#modalMovimiento" onclick="abrirModal('Ajuste')">
-                <i class="fa-solid fa-sliders me-1"></i> Ajuste Manual
+            <button class="btn btn-info text-white fw-bold px-3" onclick="prepararMovimiento('Ajuste')" data-bs-toggle="modal" data-bs-target="#modalMovimiento">
+                <i class="fa-solid fa-sliders me-2"></i> Ajuste
             </button>
         </div>
     </div>
+</div>
 
-    <!-- Filtros de Historial -->
-    <div class="card shadow-sm mb-4 border-0">
-        <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center py-3">
-            <h6 class="mb-0 fw-semibold"><i class="fa-solid fa-filter me-2"></i> Filtros de Historial</h6>
-            <button type="button" class="btn btn-sm btn-outline-light" onclick="limpiarFiltros()"><i class="fa-solid fa-rotate-left me-1"></i> Limpiar</button>
-        </div>
-        <div class="card-body bg-light">
+<!-- Tarjeta de Filtros Avanzados -->
+<div class="card shadow-sm border-0 mb-4">
+    <div class="card-header bg-dark text-white py-3">
+        <h6 class="mb-0 fw-bold"><i class="fa-solid fa-filter me-2 text-dorado"></i> Filtros de Búsqueda Histórica</h6>
+    </div>
+    <div class="card-body p-4">
+        <form id="formFiltros">
             <div class="row g-3">
                 <div class="col-md-3">
-                    <label class="form-label fw-semibold text-secondary">Tipo de Movimiento</label>
-                    <select id="filtro_tipo" class="form-select" onchange="recargarTabla()">
-                        <option value="">Todos los movimientos</option>
+                    <label for="filtro_fecha_inicio" class="form-label fw-bold">Fecha Desde</label>
+                    <input type="date" class="form-control" id="filtro_fecha_inicio" name="fecha_inicio">
+                </div>
+                <div class="col-md-3">
+                    <label for="filtro_fecha_fin" class="form-label fw-bold">Fecha Hasta</label>
+                    <input type="date" class="form-control" id="filtro_fecha_fin" name="fecha_fin">
+                </div>
+                <div class="col-md-3">
+                    <label for="filtro_producto" class="form-label fw-bold">Producto</label>
+                    <select class="form-select" id="filtro_producto" name="id_producto">
+                        <option value="">Todos los productos...</option>
+                        <?php foreach ($productos as $producto): ?>
+                            <option value="<?php echo htmlspecialchars($producto['id']); ?>">
+                                <?php echo htmlspecialchars($producto['nombre']); ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <label for="filtro_movimiento" class="form-label fw-bold">Tipo Movimiento</label>
+                    <select class="form-select" id="filtro_movimiento" name="tipo_movimiento">
+                        <option value="">Todos los movimientos...</option>
                         <option value="Entrada">Entradas</option>
                         <option value="Salida">Salidas</option>
                         <option value="Ajuste">Ajustes</option>
                     </select>
                 </div>
-                <div class="col-md-3">
-                    <label class="form-label fw-semibold text-secondary">Producto</label>
-                    <select id="filtro_producto" class="form-select" onchange="recargarTabla()">
-                        <option value="">Todos los productos</option>
-                        <?php
-                        if ($db) {
-                            try {
-                                $stmt = $db->query("SELECT id, nombre, stock_actual FROM productos ORDER BY nombre ASC");
-                                while ($prod = $stmt->fetch(PDO::FETCH_ASSOC)) {
-                                    echo '<option value="' . $prod['id'] . '">' . htmlspecialchars($prod['nombre']) . ' (Stock: ' . $prod['stock_actual'] . ')</option>';
-                                }
-                            } catch (Exception $e) {
-                                echo '<option value="">Error SQL: Tabla no encontrada</option>';
-                            }
-                        } else {
-                            echo '<option value="">Error: Conexión no detectada</option>';
-                        }
-                        ?>
-                    </select>
-                </div>
-                <div class="col-md-3">
-                    <label class="form-label fw-semibold text-secondary">Fecha Desde</label>
-                    <input type="date" id="filtro_desde" class="form-control" onchange="recargarTabla()">
-                </div>
-                <div class="col-md-3">
-                    <label class="form-label fw-semibold text-secondary">Fecha Hasta</label>
-                    <input type="date" id="filtro_hasta" class="form-control" onchange="recargarTabla()">
+                <div class="col-12 text-end mt-3">
+                    <button type="button" class="btn btn-secondary me-2" onclick="limpiarFiltros()">
+                        <i class="fa-solid fa-arrow-rotate-left me-2"></i> Limpiar
+                    </button>
+                    <button type="submit" class="btn bg-dorado text-white fw-bold px-4">
+                        <i class="fa-solid fa-magnifying-glass me-2"></i> Filtrar Historial
+                    </button>
                 </div>
             </div>
-        </div>
+        </form>
     </div>
-
-    <!-- Tabla Historial de Movimientos -->
-    <div class="card shadow-sm border-0">
-        <div class="card-header bg-dark text-white py-3">
-            <h6 class="mb-0 fw-semibold"><i class="fa-solid fa-clock-rotate-left me-2"></i> Historial de Movimientos</h6>
-        </div>
-        <div class="card-body">
-            <div class="table-responsive">
-                <table id="tablaInventario" class="table table-hover table-striped align-middle w-100">
-                    <thead class="table-dark">
-                        <tr>
-                            <th>Fecha y Hora</th>
-                            <th>Producto</th>
-                            <th>Tipo</th>
-                            <th>Cant.</th>
-                            <th>Stock Ant.</th>
-                            <th>Stock Nuevo</th>
-                            <th>Motivo / Justificación</th>
-                            <th>Observaciones</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <!-- Carga dinámica vía AJAX -->
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    </div>
-
 </div>
 
-<!-- MODAL REGISTRO DE MOVIMIENTOS -->
-<div class="modal fade" id="modalMovimiento" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+<!-- Tabla de datos principal -->
+<div class="card shadow-sm border-0">
+    <div class="card-body p-4">
+        <div class="table-responsive">
+            <table id="tablaMovimientos" class="table table-striped table-hover w-100 align-middle">
+                <thead class="table-dark">
+                    <tr>
+                        <th width="15%">Fecha y Hora</th>
+                        <th width="20%">Producto</th>
+                        <th width="12%" class="text-center">Movimiento</th>
+                        <th width="10%" class="text-center">Cantidad</th>
+                        <th width="10%" class="text-center">Ant. Stock</th>
+                        <th width="10%" class="text-center">Nvo. Stock</th>
+                        <th width="23%">Motivo / Observaciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <!-- Los datos se cargarán dinámicamente vía AJAX -->
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Ventana Modal Unificada de Movimiento de Inventario -->
+<div class="modal fade" id="modalMovimiento" tabindex="-1" aria-labelledby="modalMovimientoLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content border-0 shadow">
-            <div class="modal-header" id="modalHeader">
-                <h5 class="modal-title fw-bold" id="modalTitle"><i class="fa-solid fa-exchange-alt me-2"></i> Registrar Movimiento</h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            <div class="modal-header text-white" id="cabeceraModal">
+                <h5 class="modal-title fw-bold" id="modalMovimientoLabel"><span id="txtTituloModal">Registrar</span></h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
             <form id="formMovimiento">
                 <div class="modal-body p-4">
-                    <input type="hidden" name="accion" value="registrar">
-                    <input type="hidden" name="tipo_movimiento" id="tipo_movimiento_input">
+                    <!-- Campo oculto para indicar el tipo de movimiento (Entrada / Salida / Ajuste) -->
+                    <input type="hidden" id="tipo_movimiento" name="tipo_movimiento" value="">
+                    <input type="hidden" id="accion_form" name="accion" value="registrar">
 
-                    <!-- Selección de Producto -->
                     <div class="mb-3">
-                        <label class="form-label fw-semibold">Producto <span class="text-danger">*</span></label>
-                        <select name="producto_id" id="modal_producto_id" class="form-select" required onchange="consultarStockActual()">
-                            <option value="">-- Seleccione un producto --</option>
-                            <?php
-                            if ($db) {
-                                try {
-                                    $stmt = $db->query("SELECT id, nombre, stock_actual FROM productos ORDER BY nombre ASC");
-                                    while ($prod = $stmt->fetch(PDO::FETCH_ASSOC)) {
-                                        echo '<option value="' . $prod['id'] . '" data-stock="' . $prod['stock_actual'] . '">' . htmlspecialchars($prod['nombre']) . '</option>';
-                                    }
-                                } catch (Exception $e) {}
-                            }
-                            ?>
+                        <label for="id_producto" class="form-label fw-bold">Seleccionar Producto <span class="text-danger">*</span></label>
+                        <select class="form-select" id="id_producto" name="id_producto" required onchange="cargarStockActual(this.value)">
+                            <option value="" selected disabled>Seleccione un producto...</option>
+                            <?php foreach ($productos as $producto): ?>
+                                <option value="<?php echo htmlspecialchars($producto['id']); ?>">
+                                    <?php echo htmlspecialchars($producto['nombre']); ?>
+                                </option>
+                            <?php endforeach; ?>
                         </select>
                     </div>
 
-                    <!-- Indicador de Stock Actual -->
-                    <div class="alert alert-info py-2 d-flex justify-content-between align-items-center mb-3 border-info" id="alertStock">
-                        <span><i class="fa-solid fa-info-circle me-1"></i> Stock Actual:</span>
-                        <strong class="fs-5" id="lblStockActual">--</strong>
+                    <!-- Indicador visual del stock actual del producto en sistema -->
+                    <div id="contenedorInfoStock" class="alert alert-secondary d-none py-2 px-3 mb-3">
+                        <small class="fw-bold"><i class="fa-solid fa-cubes me-1"></i> Stock actual en sistema: <span id="lblStockActual" class="badge bg-dark ms-1">0</span> unidades.</small>
                     </div>
 
-                    <!-- Cantidad -->
                     <div class="mb-3">
-                        <label class="form-label fw-semibold" id="lblCantidad">Cantidad <span class="text-danger">*</span></label>
-                        <input type="number" name="cantidad" id="modal_cantidad" class="form-control" min="0" step="1" required placeholder="Ingrese la cantidad">
-                        <div class="form-text text-muted" id="ayudaCantidad"></div>
+                        <label for="cantidad" class="form-label fw-bold" id="lblCantidad">Cantidad <span class="text-danger">*</span></label>
+                        <input type="number" class="form-control" id="cantidad" name="cantidad" min="0" required placeholder="Ingrese un número entero">
+                        <div class="form-text text-muted" id="txtAyudaCantidad">Indique la cantidad del movimiento.</div>
                     </div>
 
-                    <!-- Motivo -->
                     <div class="mb-3">
-                        <label class="form-label fw-semibold">Motivo <span class="text-danger">*</span></label>
-                        <select name="motivo" id="modal_motivo" class="form-select" required></select>
+                        <label for="motivo" class="form-label fw-bold">Motivo del Movimiento <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" id="motivo" name="motivo" required placeholder="Ej. Compra de mercancía, Inventario físico">
                     </div>
 
-                    <!-- Observaciones -->
                     <div class="mb-3">
-                        <label class="form-label fw-semibold">Observaciones / Indicaciones</label>
-                        <textarea name="observaciones" id="modal_observaciones" class="form-control" rows="2" placeholder="Detalles adicionales, número de factura, auditoría, etc."></textarea>
+                        <label for="observaciones" class="form-label fw-bold">Observaciones (Opcional)</label>
+                        <textarea class="form-control" id="observaciones" name="observaciones" rows="2" placeholder="Detalles específicos adicionales..."></textarea>
                     </div>
                 </div>
                 <div class="modal-footer bg-light">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal"><i class="fa-solid fa-xmark me-1"></i> Cancelar</button>
-                    <button type="submit" class="btn btn-primary" id="btnGuardar"><i class="fa-solid fa-floppy-disk me-1"></i> Guardar Movimiento</button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn text-white fw-bold" id="btnEnviarForm">Confirmar Registro</button>
                 </div>
             </form>
         </div>
     </div>
 </div>
 
-<?php
-// 3. INTEGRACIÓN DEL PIE DE PÁGINA (Carga librerías JS locales de tu POS)
-if (file_exists('../../includes/footer.php')) {
-    require_once '../../includes/footer.php';
-} elseif (file_exists('../includes/footer.php')) {
-    require_once '../includes/footer.php';
-} elseif (file_exists('../../vistas/modulos/footer.php')) {
-    require_once '../../vistas/modulos/footer.php';
-} elseif (file_exists('footer.php')) {
-    require_once 'footer.php';
-}
-?>
+<?php require_once '../../includes/footer.php'; ?>
 
-<!-- Cargamos DataTables y SweetAlert solo si tu footer no los incluyó previamente -->
-<script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
-<script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-
+<!-- Script de interacción del Módulo de Inventario -->
 <script>
-let tablaInventario;
+let tablaMovimientos;
 
-// Usamos window.onload o document.ready garantizando que jQuery ya esté cargado por tu plantilla
-document.addEventListener("DOMContentLoaded", function() {
-    if (typeof $ === 'undefined') {
-        console.error("ERROR: jQuery no está cargado. Asegúrate de que el footer.php de tu proyecto lo incluya.");
-        return;
-    }
-
-    // Inicializar DataTable
-    tablaInventario = $('#tablaInventario').DataTable({
+$(document).ready(function() {
+    // Inicializar DataTables con carga AJAX
+    tablaMovimientos = $('#tablaMovimientos').DataTable({
         "ajax": {
-            "url": "procesar.php",
-            "type": "POST",
+            "url": "procesar.php?accion=listar",
+            "dataSrc": "data",
+            // Función para pasar filtros de búsqueda en la petición AJAX
             "data": function(d) {
-                d.accion = "listar";
-                d.filtro_tipo = $('#filtro_tipo').val();
-                d.filtro_producto = $('#filtro_producto').val();
-                d.filtro_desde = $('#filtro_desde').val();
-                d.filtro_hasta = $('#filtro_hasta').val();
+                d.fecha_inicio = $('#filtro_fecha_inicio').val();
+                d.fecha_fin = $('#filtro_fecha_fin').val();
+                d.id_producto = $('#filtro_producto').val();
+                d.tipo_movimiento = $('#filtro_movimiento').val();
             }
         },
         "columns": [
-            { "data": "fecha_hora" },
-            { "data": "producto_nombre" },
-            { "data": "tipo_movimiento" },
-            { "data": "cantidad" },
-            { "data": "stock_anterior" },
-            { "data": "stock_nuevo" },
-            { "data": "motivo" },
-            { "data": "observaciones" }
+            { 
+                "data": "created_at",
+                "render": function(data) {
+                    // Formatear fecha y hora de creación legible
+                    const fecha = new Date(data);
+                    return fecha.toLocaleString('es-CO', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+                }
+            },
+            { "data": "nombre_producto" },
+            { 
+                "data": "tipo_movimiento",
+                "className": "text-center",
+                "render": function(data) {
+                    // Diseñar badges de color según el tipo de movimiento
+                    if (data === 'Entrada') {
+                        return `<span class="badge bg-success px-3 py-2 w-75"><i class="fa-solid fa-circle-chevron-up me-1"></i> Entrada</span>`;
+                    } else if (data === 'Salida') {
+                        return `<span class="badge bg-danger px-3 py-2 w-75"><i class="fa-solid fa-circle-chevron-down me-1"></i> Salida</span>`;
+                    } else if (data === 'Ajuste') {
+                        return `<span class="badge bg-info text-white px-3 py-2 w-75"><i class="fa-solid fa-sliders me-1"></i> Ajuste</span>`;
+                    }
+                    return data;
+                }
+            },
+            { 
+                "data": "cantidad",
+                "className": "text-center",
+                "render": function(data) {
+                    return `<strong class="text-dark">${data}</strong>`;
+                }
+            },
+            { 
+                "data": "stock_anterior",
+                "className": "text-center"
+            },
+            { 
+                "data": "stock_nuevo",
+                "className": "text-center",
+                "render": function(data) {
+                    return `<span class="fw-bold">${data}</span>`;
+                }
+            },
+            { 
+                "data": null,
+                "render": function(data, type, row) {
+                    const motivoHtml = `<div><strong>${row.motivo}</strong></div>`;
+                    const observacionesHtml = row.observaciones ? `<small class="text-muted">${row.observaciones}</small>` : `<small class="text-muted-italic text-muted"><i>Sin observaciones</i></small>`;
+                    return motivoHtml + observacionesHtml;
+                }
+            }
         ],
-        "order": [[ 0, "desc" ]],
         "language": {
-            "url": "//cdn.datatables.net/plug-ins/1.13.6/i18n/es-ES.json"
-        }
+            "url": "https://cdn.datatables.net/plug-ins/1.13.6/i18n/es-ES.json"
+        },
+        "order": [[0, "desc"]] // Ordenar por fecha decreciente por defecto
     });
 
-    // Envío del formulario vía AJAX
+    // Envío del formulario de filtros
+    $('#formFiltros').on('submit', function(e) {
+        e.preventDefault();
+        tablaMovimientos.ajax.reload();
+    });
+
+    // Envío del formulario de registro de movimiento
     $('#formMovimiento').on('submit', function(e) {
         e.preventDefault();
-        
-        let cantidad = parseInt($('#modal_cantidad').val(), 10);
-        let stockActual = parseInt($('#lblStockActual').text(), 10) || 0;
-        let tipo = $('#tipo_movimiento_input').val();
-
-        if (tipo === 'Salida' && cantidad > stockActual) {
-            Swal.fire('Atención', 'No puedes retirar una cantidad mayor al stock disponible en inventario.', 'warning');
-            return;
-        }
-
-        $('#btnGuardar').prop('disabled', true).html('<i class="fa-solid fa-spinner fa-spin me-1"></i> Procesando...');
 
         $.ajax({
             url: 'procesar.php',
             type: 'POST',
             data: $(this).serialize(),
             dataType: 'json',
-            success: function(response) {
-                if (response.status === 'success') {
+            success: function(respuesta) {
+                if (respuesta.status === 'success') {
                     $('#modalMovimiento').modal('hide');
+                    // Recargar tabla de movimientos
+                    tablaMovimientos.ajax.reload();
+                    // Refrescar página para recargar stock inicial en los formularios
+                    setTimeout(function() {
+                        location.reload();
+                    }, 1200);
+
                     Swal.fire({
-                        title: '¡Éxito!',
-                        text: response.message,
                         icon: 'success',
-                        timer: 2000,
-                        showConfirmButton: false
+                        title: '¡Operación Exitosa!',
+                        text: respuesta.message,
+                        confirmButtonColor: '#d4af37'
                     });
-                    tablaInventario.ajax.reload();
-                    recargarSelectProductos();
                 } else {
-                    Swal.fire('Error', response.message, 'error');
+                    Swal.fire({
+                        icon: 'error',
+                        title: 'Error',
+                        text: respuesta.message
+                    });
                 }
             },
-            error: function(xhr) {
-                console.log(xhr.responseText);
-                Swal.fire('Error', 'Ocurrió un error en la comunicación con el servidor. Revisa la consola.', 'error');
-            },
-            complete: function() {
-                $('#btnGuardar').prop('disabled', false).html('<i class="fa-solid fa-floppy-disk me-1"></i> Guardar Movimiento');
+            error: function() {
+                Swal.fire('Error', 'Ocurrió un error inesperado al procesar la solicitud.', 'error');
             }
         });
     });
 });
 
-function recargarTabla() {
-    if (tablaInventario) tablaInventario.ajax.reload();
-}
-
+// Limpiar filtros del formulario de búsqueda y refrescar tabla
 function limpiarFiltros() {
-    $('#filtro_tipo, #filtro_producto, #filtro_desde, #filtro_hasta').val('');
-    recargarTabla();
+    $('#formFiltros')[0].reset();
+    tablaMovimientos.ajax.reload();
 }
 
-function abrirModal(tipo) {
+// Configura la modal dinámicamente según el tipo de movimiento elegido
+function prepararMovimiento(tipo) {
     $('#formMovimiento')[0].reset();
-    $('#tipo_movimiento_input').val(tipo);
-    $('#lblStockActual').text('--');
-    
-    let header = $('#modalHeader');
-    let title = $('#modalTitle');
-    let selectMotivo = $('#modal_motivo');
-    let lblCantidad = $('#lblCantidad');
-    let ayudaCantidad = $('#ayudaCantidad');
-    
-    selectMotivo.empty();
+    $('#tipo_movimiento').val(tipo);
+    $('#contenedorInfoStock').addClass('d-none');
 
+    // Cambiar estilos y títulos según el tipo de movimiento para dar feedback claro al usuario
     if (tipo === 'Entrada') {
-        header.removeClass('bg-danger bg-warning text-dark').addClass('bg-success text-white');
-        title.html('<i class="fa-solid fa-circle-plus me-2"></i> Registrar Entrada de Stock');
-        lblCantidad.html('Cantidad a Ingresar <span class="text-danger">*</span>');
-        ayudaCantidad.text('Esta cantidad se sumará al stock actual.');
-        selectMotivo.append('<option value="Compra a Proveedor">Compra a Proveedor</option>');
-        selectMotivo.append('<option value="Devolución de Cliente">Devolución de Cliente</option>');
-        selectMotivo.append('<option value="Ajuste a Favor / Hallazgo">Ajuste a Favor / Hallazgo</option>');
-        selectMotivo.append('<option value="Otro">Otro</option>');
+        $('#cabeceraModal').removeClass('bg-danger bg-info').addClass('bg-success');
+        $('#btnEnviarForm').removeClass('btn-danger btn-info').addClass('btn-success');
+        $('#txtTituloModal').text('Registrar Entrada de Stock');
+        $('#lblCantidad').html('Cantidad a Ingresar <span class="text-danger">*</span>');
+        $('#txtAyudaCantidad').text('Indique cuántas unidades de este producto ingresarán al almacén.');
+        $('#cantidad').attr('min', '1').val('');
     } else if (tipo === 'Salida') {
-        header.removeClass('bg-success bg-warning text-dark').addClass('bg-danger text-white');
-        title.html('<i class="fa-solid fa-circle-minus me-2"></i> Registrar Salida de Stock');
-        lblCantidad.html('Cantidad a Retirar <span class="text-danger">*</span>');
-        ayudaCantidad.text('Esta cantidad se restará del stock actual.');
-        selectMotivo.append('<option value="Consumo Interno">Consumo Interno</option>');
-        selectMotivo.append('<option value="Merma o Daño">Merma o Daño</option>');
-        selectMotivo.append('<option value="Vencimiento">Vencimiento</option>');
-        selectMotivo.append('<option value="Pérdida / Robo">Pérdida / Robo</option>');
-        selectMotivo.append('<option value="Otro">Otro</option>');
+        $('#cabeceraModal').removeClass('bg-success bg-info').addClass('bg-danger');
+        $('#btnEnviarForm').removeClass('btn-success btn-info').addClass('btn-danger');
+        $('#txtTituloModal').text('Registrar Salida de Stock');
+        $('#lblCantidad').html('Cantidad a Retirar <span class="text-danger">*</span>');
+        $('#txtAyudaCantidad').text('Indique cuántas unidades de este producto se retirarán del almacén.');
+        $('#cantidad').attr('min', '1').val('');
     } else if (tipo === 'Ajuste') {
-        header.removeClass('bg-success bg-danger text-white').addClass('bg-warning text-dark');
-        title.html('<i class="fa-solid fa-sliders me-2"></i> Ajuste Manual de Auditoría');
-        lblCantidad.html('Nuevo Stock Exacto <span class="text-danger">*</span>');
-        ayudaCantidad.text('Ingrese el conteo real y exacto del producto. El sistema calculará la diferencia.');
-        selectMotivo.append('<option value="Inventario Físico / Auditoría">Inventario Físico / Auditoría</option>');
-        selectMotivo.append('<option value="Corrección de Error de Tipeo">Corrección de Error de Tipeo</option>');
-        selectMotivo.append('<option value="Otro">Otro</option>');
+        $('#cabeceraModal').removeClass('bg-success bg-danger').addClass('bg-info');
+        $('#btnEnviarForm').removeClass('bg-success bg-danger').addClass('btn-info');
+        $('#txtTituloModal').text('Ajuste de Stock (Auditoría)');
+        $('#lblCantidad').html('Stock Real en Estantería (Nuevo Stock) <span class="text-danger">*</span>');
+        $('#txtAyudaCantidad').text('Indique la cantidad exacta del stock físico contado en estantería.');
+        $('#cantidad').attr('min', '0').val('');
     }
 }
 
-function consultarStockActual() {
-    let select = $('#modal_producto_id');
-    let id = select.val();
-    if (!id) {
-        $('#lblStockActual').text('--');
+// Consulta el stock en tiempo real del producto seleccionado
+function cargarStockActual(idProducto) {
+    if (!idProducto) {
+        $('#contenedorInfoStock').addClass('d-none');
         return;
     }
 
-    $.post('procesar.php', { accion: 'obtener_stock', producto_id: id }, function(res) {
-        if (res.status === 'success') {
-            $('#lblStockActual').text(res.stock);
-            select.find('option:selected').attr('data-stock', res.stock);
-        } else {
-            $('#lblStockActual').text('0');
+    $.ajax({
+        url: 'procesar.php',
+        type: 'GET',
+        data: { accion: 'obtener_stock', id: idProducto },
+        dataType: 'json',
+        success: function(respuesta) {
+            if (respuesta.status === 'success') {
+                $('#lblStockActual').text(respuesta.data.stock_actual);
+                $('#contenedorInfoStock').removeClass('d-none');
+            } else {
+                $('#contenedorInfoStock').addClass('d-none');
+            }
+        },
+        error: function() {
+            $('#contenedorInfoStock').addClass('d-none');
         }
-    }, 'json');
-}
-
-function recargarSelectProductos() {
-    $.post('procesar.php', { accion: 'listar_productos_mini' }, function(res) {
-        if (res.status === 'success') {
-            let selectModal = $('#modal_producto_id');
-            let selectFiltro = $('#filtro_producto');
-            let actualModal = selectModal.val();
-            let actualFiltro = selectFiltro.val();
-            
-            selectModal.empty().append('<option value="">-- Seleccione un producto --</option>');
-            selectFiltro.empty().append('<option value="">Todos los productos</option>');
-
-            res.data.forEach(function(p) {
-                selectModal.append(`<option value="${p.id}" data-stock="${p.stock_actual}">${p.nombre}</option>`);
-                selectFiltro.append(`<option value="${p.id}">${p.nombre} (Stock: ${p.stock_actual})</option>`);
-            });
-
-            selectModal.val(actualModal);
-            selectFiltro.val(actualFiltro);
-        }
-    }, 'json');
+    });
 }
 </script>

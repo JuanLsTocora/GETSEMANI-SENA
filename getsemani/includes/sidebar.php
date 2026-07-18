@@ -21,11 +21,11 @@ $current_page = basename(dirname($_SERVER['PHP_SELF']));
         <li class="<?php echo ($current_page == 'inventario') ? 'active' : ''; ?>">
             <a href="../../modules/inventario/index.php"><i class="fa-solid fa-boxes-stacked"></i> Inventario</a>
         </li>
-        <li class="<?php echo ($current_page == 'ventas' && basename($_SERVER['PHP_SELF']) == 'pos.php') ? 'active' : ''; ?>">
-            <a href="../../modules/ventas/pos.php"><i class="fa-solid fa-cash-register"></i> Punto de Venta</a>
+        <li class="<?php echo ($current_page == 'punto_venta') ? 'active' : ''; ?>">
+            <a href="../../modules/punto_venta/index.php"><i class="fa-solid fa-cash-register"></i> Punto de Venta</a>
         </li>
-        <li class="<?php echo ($current_page == 'ventas' && basename($_SERVER['PHP_SELF']) == 'index.php') ? 'active' : ''; ?>">
-            <a href="../../modules/ventas/index.php"><i class="fa-solid fa-receipt"></i> Historial Ventas</a>
+        <li class="<?php echo ($current_page == 'historial_ventas') ? 'active' : ''; ?>">
+            <a href="../../modules/historial_ventas/index.php"><i class="fa-solid fa-receipt"></i> Historial Ventas</a>
         </li>
         <li class="<?php echo ($current_page == 'reportes') ? 'active' : ''; ?>">
             <a href="../../modules/reportes/index.php"><i class="fa-solid fa-file-invoice-dollar"></i> Reportes</a>

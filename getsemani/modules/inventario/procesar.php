@@ -1,229 +1,190 @@
 <?php
-/**
- * MÓDULO 7: INVENTARIO - CONTROLADOR AJAX (procesar.php)
- * Lógica transaccional segura PDO para GETSEMANÍ POS
- */
-
+// /modules/inventario/procesar.php
+// Se requiere el archivo de conexión a la base de datos usando PDO
 require_once '../../config/conexion.php';
-header('Content-Type: application/json; charset=utf-8');
 
-// Helper universal de conexión
-function getConexionPOS() {
-    if (isset($GLOBALS['conexion'])) return $GLOBALS['conexion'];
-    if (isset($GLOBALS['pdo'])) return $GLOBALS['pdo'];
-    if (isset($GLOBALS['conn'])) return $GLOBALS['conn'];
-    if (isset($GLOBALS['db'])) return $GLOBALS['db'];
-    if (class_exists('Conexion') && method_exists('Conexion', 'conectar')) {
-        return Conexion::conectar();
-    }
-    return null;
-}
+// Establecer cabecera para retornar respuestas en formato JSON
+header('Content-Type: application/json');
 
-$db = getConexionPOS();
-
-if (!$db) {
-    echo json_encode(['status' => 'error', 'message' => 'No se pudo detectar la conexión PDO a la base de datos en conexion.php.']);
-    exit;
-}
-
-$accion = $_POST['accion'] ?? '';
+// Obtener la acción solicitada por POST o GET
+$accion = $_POST['accion'] ?? $_GET['accion'] ?? '';
 
 try {
-    // -------------------------------------------------------------------------
-    // 1. LISTAR HISTORIAL (AJAX DATATABLES CON FILTROS)
-    // -------------------------------------------------------------------------
-    if ($accion === 'listar') {
-        $filtro_tipo = $_POST['filtro_tipo'] ?? '';
-        $filtro_producto = $_POST['filtro_producto'] ?? '';
-        $filtro_desde = $_POST['filtro_desde'] ?? '';
-        $filtro_hasta = $_POST['filtro_hasta'] ?? '';
+    switch ($accion) {
+        case 'listar':
+            // Recibir parámetros de filtros para búsqueda avanzada
+            $fechaInicio = $_GET['fecha_inicio'] ?? '';
+            $fechaFin = $_GET['fecha_fin'] ?? '';
+            $idProducto = intval($_GET['id_producto'] ?? 0);
+            $tipoMovimiento = $_GET['tipo_movimiento'] ?? '';
 
-        // Comprobamos el nombre de tu tabla de historial (por si en tu BD se llama diferente)
-        $tablaMovimientos = 'inventario_movimientos';
-        try {
-            $db->query("SELECT 1 FROM inventario_movimientos LIMIT 1");
-        } catch (Exception $e) {
-            $tablaMovimientos = 'inventario'; // Respaldo común
-        }
+            // Construir condiciones dinámicamente según filtros aplicados
+            $condiciones = [];
+            $parametros = [];
 
-        $sql = "SELECT i.*, p.nombre AS producto_nombre 
-                FROM {$tablaMovimientos} i
-                INNER JOIN productos p ON i.producto_id = p.id
-                WHERE 1=1";
-        
-        $params = [];
+            if (!empty($fechaInicio)) {
+                $condiciones[] = "DATE(m.created_at) >= :fecha_inicio";
+                $parametros[':fecha_inicio'] = $fechaInicio;
+            }
+            if (!empty($fechaFin)) {
+                $condiciones[] = "DATE(m.created_at) <= :fecha_fin";
+                $parametros[':fecha_fin'] = $fechaFin;
+            }
+            if ($idProducto > 0) {
+                $condiciones[] = "m.id_producto = :id_producto";
+                $parametros[':id_producto'] = $idProducto;
+            }
+            if (!empty($tipoMovimiento)) {
+                $condiciones[] = "m.tipo_movimiento = :tipo_movimiento";
+                $parametros[':tipo_movimiento'] = $tipoMovimiento;
+            }
 
-        if (!empty($filtro_tipo)) {
-            $sql .= " AND i.tipo_movimiento = :tipo";
-            $params[':tipo'] = $filtro_tipo;
-        }
-        if (!empty($filtro_producto)) {
-            $sql .= " AND i.producto_id = :producto_id";
-            $params[':producto_id'] = $filtro_producto;
-        }
-        if (!empty($filtro_desde)) {
-            $sql .= " AND DATE(i.fecha_hora) >= :desde";
-            $params[':desde'] = $filtro_desde;
-        }
-        if (!empty($filtro_hasta)) {
-            $sql .= " AND DATE(i.fecha_hora) <= :hasta";
-            $params[':hasta'] = $filtro_hasta;
-        }
+            $sqlWhere = "";
+            if (count($condiciones) > 0) {
+                $sqlWhere = " WHERE " . implode(" AND ", $condiciones);
+            }
 
-        $sql .= " ORDER BY i.id DESC";
+            // Consulta principal del historial de movimientos asociando el nombre y código del producto
+            $consultaSql = "SELECT m.id, m.id_producto, p.nombre AS nombre_producto, p.codigo AS codigo_producto,
+                                   m.tipo_movimiento, m.cantidad, m.stock_anterior, m.stock_nuevo, 
+                                   m.motivo, m.observaciones, m.created_at 
+                            FROM inventario_movimientos m 
+                            INNER JOIN productos p ON m.id_producto = p.id 
+                            " . $sqlWhere . " 
+                            ORDER BY m.id DESC";
 
-        $stmt = $db->prepare($sql);
-        $stmt->execute($params);
-        $data = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            $sentencia = $pdo->prepare($consultaSql);
+            $sentencia->execute($parametros);
+            $movimientos = $sentencia->fetchAll(PDO::FETCH_ASSOC);
 
-        foreach ($data as &$row) {
-            $row['fecha_hora'] = date('d/m/Y H:i', strtotime($row['fecha_hora']));
-            
-            $badgeClass = 'bg-secondary';
-            if ($row['tipo_movimiento'] === 'Entrada') $badgeClass = 'badge-entrada';
-            if ($row['tipo_movimiento'] === 'Salida') $badgeClass = 'badge-salida';
-            if ($row['tipo_movimiento'] === 'Ajuste') $badgeClass = 'badge-ajuste';
-            
-            $row['tipo_movimiento'] = '<span class="badge ' . $badgeClass . ' px-2 py-1">' . htmlspecialchars($row['tipo_movimiento']) . '</span>';
-            $row['producto_nombre'] = '<strong class="text-dark">' . htmlspecialchars($row['producto_nombre']) . '</strong>';
-            $row['motivo'] = htmlspecialchars($row['motivo'] ?? 'Sin especificar');
-            $row['observaciones'] = !empty($row['observaciones']) ? htmlspecialchars($row['observaciones']) : '<span class="text-muted fst-italic">Ninguna</span>';
-        }
+            echo json_encode(['status' => 'success', 'data' => $movimientos]);
+            break;
 
-        echo json_encode(['data' => $data]);
-        exit;
-    }
+        case 'obtener_stock':
+            // Obtener el stock actual en tiempo real de un producto específico
+            $idProducto = $_GET['id'] ?? 0;
 
-    // -------------------------------------------------------------------------
-    // 2. OBTENER STOCK EN TIEMPO REAL
-    // -------------------------------------------------------------------------
-    if ($accion === 'obtener_stock') {
-        $producto_id = intval($_POST['producto_id'] ?? 0);
-        $stmt = $db->prepare("SELECT stock_actual FROM productos WHERE id = :id");
-        $stmt->execute([':id' => $producto_id]);
-        $stock = $stmt->fetchColumn();
+            if (empty($idProducto)) {
+                echo json_encode(['status' => 'error', 'message' => 'ID de producto no válido.']);
+                exit;
+            }
 
-        if ($stock !== false) {
-            echo json_encode(['status' => 'success', 'stock' => intval($stock)]);
-        } else {
-            echo json_encode(['status' => 'error', 'message' => 'Producto no encontrado']);
-        }
-        exit;
-    }
+            $sentenciaBuscar = $pdo->prepare("SELECT id, codigo, nombre, stock_actual FROM productos WHERE id = :id AND estado = 'Activo'");
+            $sentenciaBuscar->execute([':id' => $idProducto]);
+            $producto = $sentenciaBuscar->fetch(PDO::FETCH_ASSOC);
 
-    // -------------------------------------------------------------------------
-    // 3. LISTADO MINI PARA REFRESCAR SELECTS
-    // -------------------------------------------------------------------------
-    if ($accion === 'listar_productos_mini') {
-        $stmt = $db->query("SELECT id, nombre, stock_actual FROM productos ORDER BY nombre ASC");
-        $data = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        echo json_encode(['status' => 'success', 'data' => $data]);
-        exit;
-    }
+            if ($producto) {
+                echo json_encode(['status' => 'success', 'data' => $producto]);
+            } else {
+                echo json_encode(['status' => 'error', 'message' => 'Producto no encontrado o inactivo.']);
+            }
+            break;
 
-    // -------------------------------------------------------------------------
-    // 4. REGISTRAR MOVIMIENTO (TRANSACCIÓN PDO)
-    // -------------------------------------------------------------------------
-    if ($accion === 'registrar') {
-        $producto_id = intval($_POST['producto_id'] ?? 0);
-        $tipo_movimiento = trim($_POST['tipo_movimiento'] ?? '');
-        $cantidad_input = intval($_POST['cantidad'] ?? 0);
-        $motivo = trim($_POST['motivo'] ?? '');
-        $observaciones = trim($_POST['observaciones'] ?? '');
+        case 'registrar':
+            // Recibir y sanitizar las entradas del formulario de movimiento
+            $idProducto = intval($_POST['id_producto'] ?? 0);
+            $tipoMovimiento = trim($_POST['tipo_movimiento'] ?? '');
+            $cantidad = intval($_POST['cantidad'] ?? 0);
+            $motivo = trim($_POST['motivo'] ?? '');
+            $observaciones = trim($_POST['observaciones'] ?? '');
 
-        if ($producto_id <= 0 || empty($tipo_movimiento) || $cantidad_input < 0) {
-            echo json_encode(['status' => 'error', 'message' => 'Por favor complete todos los campos requeridos correctamente.']);
-            exit;
-        }
+            // Validar campos requeridos
+            if ($idProducto <= 0 || empty($tipoMovimiento) || empty($motivo)) {
+                echo json_encode(['status' => 'error', 'message' => 'Por favor complete todos los campos obligatorios.']);
+                exit;
+            }
 
-        // Detectar nombre de tabla
-        $tablaMovimientos = 'inventario_movimientos';
-        try {
-            $db->query("SELECT 1 FROM inventario_movimientos LIMIT 1");
-        } catch (Exception $e) {
-            $tablaMovimientos = 'inventario';
-        }
+            // Validar tipo de movimiento
+            if (!in_array($tipoMovimiento, ['Entrada', 'Salida', 'Ajuste'])) {
+                echo json_encode(['status' => 'error', 'message' => 'Tipo de movimiento no válido.']);
+                exit;
+            }
 
-        $db->beginTransaction();
-
-        try {
-            $stmtProd = $db->prepare("SELECT stock_actual, nombre FROM productos WHERE id = :id FOR UPDATE");
-            $stmtProd->execute([':id' => $producto_id]);
-            $producto = $stmtProd->fetch(PDO::FETCH_ASSOC);
+            // Consultar producto para obtener el stock actual que servirá como stock_anterior
+            $sentenciaProd = $pdo->prepare("SELECT id, nombre, stock_actual FROM productos WHERE id = :id AND estado = 'Activo'");
+            $sentenciaProd->execute([':id' => $idProducto]);
+            $producto = $sentenciaProd->fetch(PDO::FETCH_ASSOC);
 
             if (!$producto) {
-                throw new Exception("El producto seleccionado no existe en la base de datos.");
+                echo json_encode(['status' => 'error', 'message' => 'El producto seleccionado no existe o está inactivo.']);
+                exit;
             }
 
-            $stock_anterior = intval($producto['stock_actual']);
-            $stock_nuevo = $stock_anterior;
-            $cantidad_movimiento = $cantidad_input;
+            $stockAnterior = intval($producto['stock_actual']);
+            $cantidadMovimiento = $cantidad;
 
-            if ($tipo_movimiento === 'Entrada') {
-                if ($cantidad_input <= 0) throw new Exception("La cantidad para una entrada debe ser mayor a 0.");
-                $stock_nuevo = $stock_anterior + $cantidad_input;
-            } 
-            elseif ($tipo_movimiento === 'Salida') {
-                if ($cantidad_input <= 0) throw new Exception("La cantidad para una salida debe ser mayor a 0.");
-                if ($cantidad_input > $stock_anterior) {
-                    throw new Exception("No hay stock suficiente para realizar esta salida. Stock actual: " . $stock_anterior);
+            // Calcular el nuevo stock según el tipo de movimiento seleccionado
+            if ($tipoMovimiento === 'Entrada') {
+                if ($cantidad <= 0) {
+                    echo json_encode(['status' => 'error', 'message' => 'La cantidad a ingresar debe ser mayor que 0.']);
+                    exit;
                 }
-                $stock_nuevo = $stock_anterior - $cantidad_input;
-            } 
-            elseif ($tipo_movimiento === 'Ajuste') {
-                $stock_nuevo = $cantidad_input;
-                $cantidad_movimiento = abs($stock_nuevo - $stock_anterior);
-            } 
-            else {
-                throw new Exception("Tipo de movimiento no válido.");
+                $stockNuevo = $stockAnterior + $cantidad;
+            } elseif ($tipoMovimiento === 'Salida') {
+                if ($cantidad <= 0) {
+                    echo json_encode(['status' => 'error', 'message' => 'La cantidad a retirar debe ser mayor que 0.']);
+                    exit;
+                }
+                // Validar stock insuficiente para salidas
+                if ($stockAnterior < $cantidad) {
+                    echo json_encode(['status' => 'error', 'message' => 'Stock insuficiente para realizar esta salida. Stock actual: ' . $stockAnterior . ' unidades.']);
+                    exit;
+                }
+                $stockNuevo = $stockAnterior - $cantidad;
+            } elseif ($tipoMovimiento === 'Ajuste') {
+                // En ajustes, el campo 'cantidad' representa el stock físico total verificado
+                if ($cantidad < 0) {
+                    echo json_encode(['status' => 'error', 'message' => 'El stock de ajuste no puede ser negativo.']);
+                    exit;
+                }
+                $stockNuevo = $cantidad;
+                // La cantidad del movimiento a registrar es el valor absoluto del cambio
+                $cantidadMovimiento = abs($stockNuevo - $stockAnterior);
             }
 
-            $stmtUpdate = $db->prepare("UPDATE productos SET stock_actual = :stock_nuevo WHERE id = :id");
-            $stmtUpdate->execute([
-                ':stock_nuevo' => $stock_nuevo,
-                ':id' => $producto_id
-            ]);
+            // Iniciar transacción segura PDO para garantizar consistencia atómica del inventario
+            try {
+                $pdo->beginTransaction();
 
-            $stmtInsert = $db->prepare("
-                INSERT INTO {$tablaMovimientos} 
-                (producto_id, tipo_movimiento, cantidad, stock_anterior, stock_nuevo, motivo, observaciones, fecha_hora)
-                VALUES 
-                (:producto_id, :tipo_movimiento, :cantidad, :stock_anterior, :stock_nuevo, :motivo, :observaciones, NOW())
-            ");
-            $stmtInsert->execute([
-                ':producto_id' => $producto_id,
-                ':tipo_movimiento' => $tipo_movimiento,
-                ':cantidad' => $cantidad_movimiento,
-                ':stock_anterior' => $stock_anterior,
-                ':stock_nuevo' => $stock_nuevo,
-                ':motivo' => $motivo,
-                ':observaciones' => $observaciones
-            ]);
+                // 1. Insertar el movimiento en la tabla 'inventario_movimientos'
+                $sentenciaInsertar = $pdo->prepare("INSERT INTO inventario_movimientos 
+                    (id_producto, tipo_movimiento, cantidad, stock_anterior, stock_nuevo, motivo, observaciones) 
+                    VALUES 
+                    (:id_producto, :tipo_movimiento, :cantidad, :stock_anterior, :stock_nuevo, :motivo, :observaciones)");
 
-            $db->commit();
+                $sentenciaInsertar->execute([
+                    ':id_producto' => $idProducto,
+                    ':tipo_movimiento' => $tipoMovimiento,
+                    ':cantidad' => $cantidadMovimiento,
+                    ':stock_anterior' => $stockAnterior,
+                    ':stock_nuevo' => $stockNuevo,
+                    ':motivo' => $motivo,
+                    ':observaciones' => empty($observaciones) ? null : $observaciones
+                ]);
 
-            echo json_encode([
-                'status' => 'success', 
-                'message' => 'Movimiento registrado correctamente. Stock actualizado a ' . $stock_nuevo . ' unidades.'
-            ]);
-            exit;
+                // 2. Actualizar el stock actual del producto
+                $sentenciaActualizar = $pdo->prepare("UPDATE productos SET stock_actual = :stock_actual WHERE id = :id");
+                $sentenciaActualizar->execute([
+                    ':stock_actual' => $stockNuevo,
+                    ':id' => $idProducto
+                ]);
 
-        } catch (Exception $ex) {
-            if ($db->inTransaction()) {
-                $db->rollBack();
+                // Confirmar transacción
+                $pdo->commit();
+
+                echo json_encode(['status' => 'success', 'message' => 'El movimiento de inventario ha sido registrado y procesado correctamente.']);
+            } catch (Exception $excepcionTransaccion) {
+                // Revertir cambios en caso de error
+                $pdo->rollBack();
+                echo json_encode(['status' => 'error', 'message' => 'Error al procesar la transacción: ' . $excepcionTransaccion->getMessage()]);
             }
-            echo json_encode(['status' => 'error', 'message' => $ex->getMessage()]);
-            exit;
-        }
-    }
+            break;
 
-    echo json_encode(['status' => 'error', 'message' => 'Acción no válida o no definida.']);
-    exit;
-
-} catch (PDOException $e) {
-    if ($db->inTransaction()) {
-        $db->rollBack();
+        default:
+            echo json_encode(['status' => 'error', 'message' => 'Acción no permitida o no definida.']);
+            break;
     }
-    echo json_encode(['status' => 'error', 'message' => 'Error de Base de Datos: ' . $e->getMessage()]);
-    exit;
+} catch (PDOException $excepcionPdo) {
+    echo json_encode(['status' => 'error', 'message' => 'Error en la base de datos: ' . $excepcionPdo->getMessage()]);
 }
+?>
