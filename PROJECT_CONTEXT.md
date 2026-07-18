@@ -15,6 +15,16 @@ Todo el proceso de ventas será realizado por el administrador desde un panel pr
 
 ---
 
+# Objetivo
+
+Desarrollar un sistema web administrativo para la empresa GETSEMANÍ que permita gestionar el inventario, registrar ventas físicas, controlar el stock de productos y generar reportes de ventas, utilizando tecnologías web tradicionales (PHP, MySQL, Bootstrap).
+
+El sistema NO será una tienda online.
+
+La Landing Page únicamente servirá como página institucional.
+
+El sistema importante será el Panel Administrativo.
+
 # Tecnologías
 
 Backend
