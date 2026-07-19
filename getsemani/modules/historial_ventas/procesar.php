@@ -55,8 +55,8 @@ try {
                 exit;
             }
 
-            // Consultar el detalle de la venta asociando el nombre de los productos
-            $consultaSql = "SELECT vd.id, vd.id_producto, p.nombre AS nombre_producto, p.codigo AS codigo_producto, 
+            // Consultar el detalle de la venta asociando el nombre, código Y LA IMAGEN de los productos
+            $consultaSql = "SELECT vd.id, vd.id_producto, p.nombre AS nombre_producto, p.codigo AS codigo_producto, p.imagen,
                                    vd.cantidad, vd.precio_unitario, vd.subtotal 
                             FROM ventas_detalle vd 
                             INNER JOIN productos p ON vd.id_producto = p.id 

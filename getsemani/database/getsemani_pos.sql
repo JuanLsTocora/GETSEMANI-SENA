@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Servidor: 127.0.0.1
--- Tiempo de generación: 07-07-2026 a las 15:21:44
+-- Tiempo de generación: 19-07-2026 a las 04:59:56
 -- Versión del servidor: 10.4.32-MariaDB
 -- Versión de PHP: 8.2.12
 
@@ -41,7 +41,7 @@ CREATE TABLE `administrador` (
 --
 
 INSERT INTO `administrador` (`id`, `nombre`, `usuario`, `password`, `created_at`, `updated_at`) VALUES
-(1, 'Administrador Getsemaní', 'admin', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', '2026-07-07 13:14:22', '2026-07-07 13:14:22');
+(1, 'Mariela Cuellar', 'Mariela', '$2y$10$yCe4Zsse8UXRbBNbZ9uHDeEqf2GzEvRVGkqVKylSZKXwMurKw2riW', '2026-07-07 13:26:13', '2026-07-18 22:28:49');
 
 -- --------------------------------------------------------
 
@@ -57,6 +57,14 @@ CREATE TABLE `categorias` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Volcado de datos para la tabla `categorias`
+--
+
+INSERT INTO `categorias` (`id`, `nombre`, `descripcion`, `estado`, `created_at`, `updated_at`) VALUES
+(13, 'VELADORAS', '', 'Inactivo', '2026-07-19 02:23:39', '2026-07-19 02:58:24'),
+(14, 'Novenas', '', 'Inactivo', '2026-07-19 02:27:56', '2026-07-19 02:58:22');
 
 -- --------------------------------------------------------
 
@@ -92,6 +100,25 @@ CREATE TABLE `inventario_movimientos` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Volcado de datos para la tabla `inventario_movimientos`
+--
+
+INSERT INTO `inventario_movimientos` (`id`, `id_producto`, `tipo_movimiento`, `cantidad`, `stock_anterior`, `stock_nuevo`, `motivo`, `observaciones`, `created_at`) VALUES
+(6, 8, 'Entrada', 25, 15, 40, 'Inventario', NULL, '2026-07-19 02:25:29'),
+(7, 8, 'Salida', 3, 40, 37, 'Venta Realizada', 'Venta Nº VTA-2026071904370359', '2026-07-19 02:37:03'),
+(8, 9, 'Salida', 2, 24, 22, 'Venta Realizada', 'Venta Nº VTA-2026071904370359', '2026-07-19 02:37:03'),
+(9, 9, 'Salida', 4, 22, 18, 'Venta Realizada', 'Venta Nº VTA-2026071904562080', '2026-07-19 02:56:20'),
+(10, 8, 'Salida', 4, 37, 33, 'Venta Realizada', 'Venta Nº VTA-2026071904562080', '2026-07-19 02:56:20'),
+(11, 8, 'Salida', 2, 33, 31, 'Venta Realizada', 'Venta Nº VTA-2026071904564011', '2026-07-19 02:56:40'),
+(12, 9, 'Salida', 4, 18, 14, 'Venta Realizada', 'Venta Nº VTA-2026071904564011', '2026-07-19 02:56:40'),
+(13, 8, 'Entrada', 3, 31, 34, 'Venta Anulada', 'Reintegro automático por anulación de Folio #VTA-2026071904370359', '2026-07-19 02:57:50'),
+(14, 9, 'Entrada', 2, 14, 16, 'Venta Anulada', 'Reintegro automático por anulación de Folio #VTA-2026071904370359', '2026-07-19 02:57:50'),
+(15, 9, 'Entrada', 4, 16, 20, 'Venta Anulada', 'Reintegro automático por anulación de Folio #VTA-2026071904562080', '2026-07-19 02:57:53'),
+(16, 8, 'Entrada', 4, 34, 38, 'Venta Anulada', 'Reintegro automático por anulación de Folio #VTA-2026071904562080', '2026-07-19 02:57:53'),
+(17, 8, 'Entrada', 2, 38, 40, 'Venta Anulada', 'Reintegro automático por anulación de Folio #VTA-2026071904564011', '2026-07-19 02:57:56'),
+(18, 9, 'Entrada', 4, 20, 24, 'Venta Anulada', 'Reintegro automático por anulación de Folio #VTA-2026071904564011', '2026-07-19 02:57:56');
+
 -- --------------------------------------------------------
 
 --
@@ -106,6 +133,32 @@ CREATE TABLE `logs` (
   `ip` varchar(45) DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Volcado de datos para la tabla `logs`
+--
+
+INSERT INTO `logs` (`id`, `id_administrador`, `accion`, `detalles`, `ip`, `created_at`) VALUES
+(1, 1, 'Inicio de sesión exitoso', NULL, '127.0.0.1', '2026-07-07 13:26:28'),
+(2, 1, 'Cierre de sesión', NULL, '127.0.0.1', '2026-07-07 13:37:05'),
+(3, 1, 'Inicio de sesión exitoso', NULL, '127.0.0.1', '2026-07-07 13:37:23'),
+(4, 1, 'Cierre de sesión', NULL, '127.0.0.1', '2026-07-07 14:28:37'),
+(5, 1, 'Inicio de sesión exitoso', NULL, '127.0.0.1', '2026-07-07 14:28:43'),
+(6, 1, 'Cierre de sesión', NULL, '127.0.0.1', '2026-07-07 14:32:33'),
+(7, 1, 'Inicio de sesión exitoso', NULL, '127.0.0.1', '2026-07-07 14:32:38'),
+(8, 1, 'Inicio de sesión exitoso', NULL, '127.0.0.1', '2026-07-08 18:41:00'),
+(9, 1, 'Inicio de sesión exitoso', NULL, '127.0.0.1', '2026-07-08 19:56:05'),
+(10, 1, 'Inicio de sesión exitoso', NULL, '127.0.0.1', '2026-07-11 20:54:53'),
+(11, 1, 'Cierre de sesión', NULL, '127.0.0.1', '2026-07-12 00:02:34'),
+(12, 1, 'Inicio de sesión exitoso', NULL, '127.0.0.1', '2026-07-16 18:49:09'),
+(13, 1, 'Inicio de sesión exitoso', NULL, '127.0.0.1', '2026-07-18 22:14:12'),
+(14, 1, 'Cierre de sesión', NULL, '127.0.0.1', '2026-07-18 22:29:00'),
+(15, 1, 'Inicio de sesión exitoso', NULL, '127.0.0.1', '2026-07-18 22:29:05'),
+(16, 1, 'Inicio de sesión exitoso', NULL, '127.0.0.1', '2026-07-19 02:14:45'),
+(17, 1, 'Cierre de sesión', NULL, '127.0.0.1', '2026-07-19 02:26:46'),
+(18, 1, 'Inicio de sesión exitoso', NULL, '127.0.0.1', '2026-07-19 02:27:40'),
+(19, 1, 'Cierre de sesión', NULL, '127.0.0.1', '2026-07-19 02:46:10'),
+(20, 1, 'Inicio de sesión exitoso', NULL, '127.0.0.1', '2026-07-19 02:46:23');
 
 -- --------------------------------------------------------
 
@@ -130,6 +183,14 @@ CREATE TABLE `productos` (
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Volcado de datos para la tabla `productos`
+--
+
+INSERT INTO `productos` (`id`, `codigo`, `codigo_barras`, `nombre`, `descripcion`, `id_categoria`, `costo`, `precio_venta`, `stock_actual`, `stock_minimo`, `imagen`, `estado`, `created_at`, `updated_at`) VALUES
+(8, 'PRD-745329', NULL, 'Velon N11', 'N11', 13, 10000.00, 15000.00, 40, 5, 'uploads/productos/prod_6a5c357f7206d6.59139793.jpg', 'Inactivo', '2026-07-19 02:25:03', '2026-07-19 02:58:15'),
+(9, 'PRD-389494', NULL, 'Novena San Jose Sencilla', '', 14, 1700.00, 3000.00, 24, 5, 'uploads/productos/prod_6a5c369b015651.03680875.jpg', 'Inactivo', '2026-07-19 02:29:47', '2026-07-19 02:58:18');
+
 -- --------------------------------------------------------
 
 --
@@ -150,6 +211,15 @@ CREATE TABLE `ventas` (
   `created_at` timestamp NOT NULL DEFAULT current_timestamp()
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+--
+-- Volcado de datos para la tabla `ventas`
+--
+
+INSERT INTO `ventas` (`id`, `numero_venta`, `subtotal`, `descuento`, `total`, `metodo_pago`, `dinero_recibido`, `cambio`, `observaciones`, `estado`, `created_at`) VALUES
+(5, 'VTA-2026071904370359', 51000.00, 0.00, 51000.00, 'Efectivo', 67500.00, 16500.00, NULL, 'Anulado', '2026-07-19 02:37:03'),
+(6, 'VTA-2026071904562080', 72000.00, 0.00, 72000.00, 'Nequi', 72000.00, 0.00, NULL, 'Anulado', '2026-07-19 02:56:20'),
+(7, 'VTA-2026071904564011', 42000.00, 0.00, 42000.00, 'Efectivo', 50000.00, 8000.00, NULL, 'Anulado', '2026-07-19 02:56:40');
+
 -- --------------------------------------------------------
 
 --
@@ -164,6 +234,18 @@ CREATE TABLE `ventas_detalle` (
   `precio_unitario` decimal(10,2) NOT NULL,
   `subtotal` decimal(12,2) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+--
+-- Volcado de datos para la tabla `ventas_detalle`
+--
+
+INSERT INTO `ventas_detalle` (`id`, `id_venta`, `id_producto`, `cantidad`, `precio_unitario`, `subtotal`) VALUES
+(5, 5, 8, 3, 15000.00, 45000.00),
+(6, 5, 9, 2, 3000.00, 6000.00),
+(7, 6, 9, 4, 3000.00, 12000.00),
+(8, 6, 8, 4, 15000.00, 60000.00),
+(9, 7, 8, 2, 15000.00, 30000.00),
+(10, 7, 9, 4, 3000.00, 12000.00);
 
 --
 -- Índices para tablas volcadas
@@ -244,7 +326,7 @@ ALTER TABLE `administrador`
 -- AUTO_INCREMENT de la tabla `categorias`
 --
 ALTER TABLE `categorias`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=15;
 
 --
 -- AUTO_INCREMENT de la tabla `configuracion`
@@ -256,31 +338,31 @@ ALTER TABLE `configuracion`
 -- AUTO_INCREMENT de la tabla `inventario_movimientos`
 --
 ALTER TABLE `inventario_movimientos`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=19;
 
 --
 -- AUTO_INCREMENT de la tabla `logs`
 --
 ALTER TABLE `logs`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=21;
 
 --
 -- AUTO_INCREMENT de la tabla `productos`
 --
 ALTER TABLE `productos`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=10;
 
 --
 -- AUTO_INCREMENT de la tabla `ventas`
 --
 ALTER TABLE `ventas`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=8;
 
 --
 -- AUTO_INCREMENT de la tabla `ventas_detalle`
 --
 ALTER TABLE `ventas_detalle`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=11;
 
 --
 -- Restricciones para tablas volcadas

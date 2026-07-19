@@ -122,15 +122,17 @@ try {
                     $cambio = 0;
                 }
 
-                // 3. Insertar encabezado de la venta en la tabla 'ventas'
+                // 3. Insertar encabezado de la venta en la tabla 'ventas' (CORREGIDO)
                 $sentenciaInsertarVenta = $pdo->prepare("INSERT INTO ventas 
                     (numero_venta, subtotal, descuento, total, metodo_pago, dinero_recibido, cambio, observaciones, estado) 
                     VALUES 
-                    (:numero_venta, :subtotal, 0.00, :total, :metodo_pago, :dinero_recibido, :cambio, :observaciones, 'Activo')");
+                    (:numero_venta, :subtotal, :descuento, :total, :metodo_pago, :dinero_recibido, :cambio, :observaciones, 'Activo')");
 
                 $sentenciaInsertarVenta->execute([
                     ':numero_venta' => $numeroVenta,
                     ':subtotal' => $subtotal,
+                    ':descuento' => 0.00,
+                    ':total' => $total,
                     ':metodo_pago' => $metodoPago,
                     ':dinero_recibido' => $dineroRecibido,
                     ':cambio' => $cambio,

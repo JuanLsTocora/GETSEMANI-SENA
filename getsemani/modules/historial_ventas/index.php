@@ -82,15 +82,15 @@ require_once '../../includes/navbar.php';
                     </div>
                 </div>
 
-                <!-- Tabla de Artículos Comprados -->
+                <!-- Tabla de Artículos Comprados (MODIFICADA PARA INCLUIR ESPACIO DE IMAGEN) -->
                 <div class="table-responsive">
                     <table class="table table-bordered table-hover align-middle">
                         <thead class="table-light">
                             <tr>
-                                <th>Artículo</th>
+                                <th>Imagen / Artículo</th>
                                 <th width="15%" class="text-center">Cantidad</th>
-                                <th width="25%" class="text-end">Precio Unitario</th>
-                                <th width="25%" class="text-end">Subtotal</th>
+                                <th width="22%" class="text-end">Precio Unitario</th>
+                                <th width="23%" class="text-end">Subtotal</th>
                             </tr>
                         </thead>
                         <tbody id="cuerpoDetalleVenta">
@@ -212,7 +212,7 @@ function limpiarFiltros() {
     tablaVentas.ajax.reload();
 }
 
-// Cargar y mostrar modal con el detalle
+// Cargar y mostrar modal con el detalle (MODIFICADO PARA RENDERIZAR IMÁGENES)
 function verDetalleVenta(idVenta, numeroVenta, fecha, total, observaciones) {
     $('#lblModalNumeroVenta').text(numeroVenta);
     
@@ -222,7 +222,7 @@ function verDetalleVenta(idVenta, numeroVenta, fecha, total, observaciones) {
     $('#lblModalTotal').text(formateadorCOP.format(total));
 
     // Cargar observaciones
-    if (observaciones.trim().length > 0) {
+    if (observaciones && observaciones.trim().length > 0) {
         $('#lblModalObservaciones').text(observaciones);
         $('#contenedorModalObservaciones').removeClass('d-none');
     } else {
@@ -246,16 +246,31 @@ function verDetalleVenta(idVenta, numeroVenta, fecha, total, observaciones) {
                     cuerpo.html('<tr><td colspan="4" class="text-center text-muted">No se encontraron artículos en esta venta.</td></tr>');
                     return;
                 }
+                
                 respuesta.data.forEach(item => {
+                    // Determinar la ruta de la imagen o usar un placeholder si no existe
+                    const rutaImagen = item.imagen ? `../../${item.imagen}` : '../../assets/img/no-image.png';
+
                     cuerpo.append(`
                         <tr>
-                            <td class="text-dark fw-bold">
-                                ${item.nombre_producto}
-                                <div style="font-size: 0.75rem; font-weight: normal;" class="text-muted">Código: ${item.codigo_producto}</div>
+                            <td>
+                                <div class="d-flex align-items-center">
+                                    <div class="me-3" style="width: 50px; height: 50px; flex-shrink: 0;">
+                                        <img src="${rutaImagen}" 
+                                             alt="${item.nombre_producto}" 
+                                             class="img-thumbnail rounded shadow-sm" 
+                                             style="width: 100%; height: 100%; object-fit: cover;"
+                                             onerror="this.src='../../assets/img/no-image.png';">
+                                    </div>
+                                    <div>
+                                        <span class="text-dark fw-bold d-block">${item.nombre_producto}</span>
+                                        <span style="font-size: 0.75rem;" class="text-muted">Código: ${item.codigo_producto}</span>
+                                    </div>
+                                </div>
                             </td>
-                            <td class="text-center">${item.cantidad}</td>
-                            <td class="text-end">${formateadorCOP.format(item.precio_unitario)}</td>
-                            <td class="text-end fw-bold text-dark">${formateadorCOP.format(item.subtotal)}</td>
+                            <td class="text-center align-middle">${item.cantidad}</td>
+                            <td class="text-end align-middle">${formateadorCOP.format(item.precio_unitario)}</td>
+                            <td class="text-end fw-bold text-dark align-middle">${formateadorCOP.format(item.subtotal)}</td>
                         </tr>
                     `);
                 });
