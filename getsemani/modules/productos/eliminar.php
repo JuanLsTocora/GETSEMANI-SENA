@@ -1,3 +1,0 @@
-<?php
-// Eliminar producto
-?>
