@@ -26,5 +26,9 @@
     });
 </script>
 
+<!-- Botpress Webchat Flotante (Lily - Asistente POS Getsemaní) -->
+<script src="https://cdn.botpress.cloud/webchat/v3.6/inject.js"></script>
+<script src="https://files.bpcontent.cloud/2026/03/24/16/20260324162100-NJBANEQR.js" defer></script>
+
 </body>
 </html>
