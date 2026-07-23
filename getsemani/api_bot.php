@@ -1,25 +1,22 @@
 <?php
-// api_bot.php - Endpoint API enriquecido y limpio para Botpress Cloud (Bot Lily - POS Getsemaní)
+// api_bot.php - Endpoint API perfeccionado para Botpress Cloud (Bot Lily - POS Getsemaní)
 header("Access-Control-Allow-Origin: *");
 header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With");
 header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
 header("Content-Type: application/json; charset=UTF-8");
 
-// Manejo de pre-flight OPTIONS para solicitudes HTTP desde Botpress
+// Manejo de pre-flight OPTIONS
 if (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(200);
     exit;
 }
 
-// Cargar la conexión a la base de datos MySQL
 require_once __DIR__ . '/config/conexion.php';
 
-// Obtener la acción deseada por GET, POST o JSON body
 $action = $_GET['action'] ?? $_POST['action'] ?? null;
 $query = $_GET['query'] ?? $_POST['query'] ?? $_GET['nombre'] ?? $_POST['nombre'] ?? null;
 
 if (!$action) {
-    // Si viene en el body como JSON
     $inputRaw = @file_get_contents('php://input');
     if ($inputRaw) {
         $inputData = json_decode($inputRaw, true);
@@ -32,7 +29,6 @@ if (!$action) {
     }
 }
 
-// Acción por defecto
 if (!$action) {
     $action = 'resumen';
 }
@@ -90,7 +86,86 @@ try {
             break;
 
         case 'ventas_categoria':
-            // Agrupar ventas del mes por categoría
+        case 'resumen':
+        case 'kpi':
+        default:
+            // 1. Ventas e ingresos HOY
+            $stmtDia = $pdo->query("
+                SELECT COALESCE(SUM(total), 0) AS total_dia, COUNT(id) AS transacciones_dia
+                FROM ventas
+                WHERE DATE(created_at) = CURDATE() AND estado = 'Activo'
+            ");
+            $resDia = $stmtDia->fetch(PDO::FETCH_ASSOC);
+            $totalDia = floatval($resDia['total_dia']);
+
+            // 2. GANANCIA NETA HOY
+            $stmtGananciaDia = $pdo->query("
+                SELECT COALESCE(SUM((vd.precio_unitario - p.costo) * vd.cantidad), 0) AS ganancia_dia
+                FROM ventas_detalle vd
+                INNER JOIN productos p ON vd.id_producto = p.id
+                INNER JOIN ventas v ON vd.id_venta = v.id
+                WHERE DATE(v.created_at) = CURDATE() AND v.estado = 'Activo'
+            ");
+            $resGananciaDia = $stmtGananciaDia->fetch(PDO::FETCH_ASSOC);
+            $gananciaDia = floatval($resGananciaDia['ganancia_dia']);
+
+            // 3. COMPARATIVA AYER
+            $stmtAyer = $pdo->query("
+                SELECT COALESCE(SUM(total), 0) AS total_ayer
+                FROM ventas
+                WHERE DATE(created_at) = SUBDATE(CURDATE(), 1) AND estado = 'Activo'
+            ");
+            $resAyer = $stmtAyer->fetch(PDO::FETCH_ASSOC);
+            $totalAyer = floatval($resAyer['total_ayer']);
+
+            $diferenciaAyer = $totalDia - $totalAyer;
+            $txtComparativa = "";
+            if ($totalAyer == 0 && $totalDia > 0) {
+                $txtComparativa = "¡Hoy ha superado las ventas de ayer! (Ayer: $ 0).";
+            } elseif ($diferenciaAyer > 0) {
+                $txtComparativa = sprintf("¡Excelente! Hoy llevamos %s más que ayer.", '$ ' . number_format($diferenciaAyer, 0, ',', '.'));
+            } elseif ($diferenciaAyer < 0) {
+                $txtComparativa = sprintf("Ayer se vendió %s más que el día de hoy.", '$ ' . number_format(abs($diferenciaAyer), 0, ',', '.'));
+            } else {
+                $txtComparativa = "Las ventas de hoy se mantienen igual que ayer.";
+            }
+
+            // 4. PRODUCTO ESTRELLA (Hoy con fallback al Mes)
+            $stmtEstrellaHoy = $pdo->query("
+                SELECT p.nombre, SUM(vd.cantidad) AS total_unidades
+                FROM ventas_detalle vd
+                INNER JOIN productos p ON vd.id_producto = p.id
+                INNER JOIN ventas v ON vd.id_venta = v.id
+                WHERE DATE(v.created_at) = CURDATE() AND v.estado = 'Activo'
+                GROUP BY vd.id_producto, p.nombre
+                ORDER BY total_unidades DESC
+                LIMIT 1
+            ");
+            $prodEstrellaHoy = $stmtEstrellaHoy->fetch(PDO::FETCH_ASSOC);
+
+            if ($prodEstrellaHoy) {
+                $textoEstrella = sprintf("%s (%d unidades hoy)", $prodEstrellaHoy['nombre'], $prodEstrellaHoy['total_unidades']);
+            } else {
+                // Fallback: Producto estrella del mes
+                $stmtEstrellaMes = $pdo->query("
+                    SELECT p.nombre, SUM(vd.cantidad) AS total_unidades
+                    FROM ventas_detalle vd
+                    INNER JOIN productos p ON vd.id_producto = p.id
+                    INNER JOIN ventas v ON vd.id_venta = v.id
+                    WHERE MONTH(v.created_at) = MONTH(CURDATE())
+                      AND YEAR(v.created_at) = YEAR(CURDATE())
+                      AND v.estado = 'Activo'
+                    GROUP BY vd.id_producto, p.nombre
+                    ORDER BY total_unidades DESC
+                    LIMIT 1
+                ");
+                $prodEstrellaMes = $stmtEstrellaMes->fetch(PDO::FETCH_ASSOC);
+                $textoEstrella = $prodEstrellaMes
+                    ? sprintf("%s (%d unidades en el mes - líder de ventas)", $prodEstrellaMes['nombre'], $prodEstrellaMes['total_unidades'])
+                    : "Aún no hay productos vendidos este mes";
+            }
+
+            // 5. VENTAS POR CATEGORÍA RELIGIOSA (Incluidas en el payload principal)
             $stmtCat = $pdo->query("
                 SELECT c.id AS id_categoria, c.nombre AS categoria, 
                        SUM(vd.cantidad) AS total_unidades, 
@@ -107,8 +182,7 @@ try {
             ");
             $categoriasVentas = $stmtCat->fetchAll(PDO::FETCH_ASSOC);
 
-            $mensajeCat = "✝️ **Ventas de este mes por Categoría y Productos:**\n\n";
-            
+            $mensajeCat = "✝️ **Ventas de este mes por Categoría Religiosa y Productos:**\n\n";
             if (count($categoriasVentas) > 0) {
                 foreach ($categoriasVentas as $cat) {
                     $mensajeCat .= sprintf(
@@ -118,7 +192,6 @@ try {
                         $cat['total_unidades']
                     );
                     
-                    // Consultar los detalles específicos de productos vendidos de esta categoría
                     $stmtProdDetalle = $pdo->prepare("
                         SELECT p.nombre, SUM(vd.cantidad) AS cantidad_prod
                         FROM ventas_detalle vd
@@ -140,184 +213,40 @@ try {
                     $mensajeCat .= "\n";
                 }
             } else {
-                $mensajeCat .= "Aún no se han registrado ventas este mes.";
+                $mensajeCat .= "Aún no se han registrado ventas por categoría este mes.";
             }
 
-            $response = [
-                'status' => 'success',
-                'action' => 'ventas_categoria',
-                'datos' => $categoriasVentas,
-                'mensaje' => trim($mensajeCat)
-            ];
-            break;
-
-        case 'ventas_dia':
-            $stmtDia = $pdo->query("
-                SELECT COALESCE(SUM(total), 0) AS total_dia, COUNT(id) AS total_transacciones
-                FROM ventas
-                WHERE DATE(created_at) = CURDATE() AND estado = 'Activo'
+            // 6. VALOR TOTAL DEL INVENTARIO
+            $stmtInventario = $pdo->query("
+                SELECT COALESCE(SUM(stock_actual * precio_venta), 0) AS valor_venta_total
+                FROM productos
+                WHERE estado = 'Activo'
             ");
-            $resDia = $stmtDia->fetch(PDO::FETCH_ASSOC);
-            $totalDia = floatval($resDia['total_dia']);
-            $transaccionesDia = intval($resDia['total_transacciones']);
+            $resInventario = $stmtInventario->fetch(PDO::FETCH_ASSOC);
+            $valorInventarioVenta = floatval($resInventario['valor_venta_total']);
 
-            $stmtMetodos = $pdo->query("
-                SELECT metodo_pago, COALESCE(SUM(total), 0) AS total_metodo, COUNT(id) AS transacciones
-                FROM ventas
-                WHERE DATE(created_at) = CURDATE() AND estado = 'Activo'
-                GROUP BY metodo_pago
-            ");
-            $metodosPago = $stmtMetodos->fetchAll(PDO::FETCH_ASSOC);
-
-            $stmtEstrella = $pdo->query("
-                SELECT p.nombre, SUM(vd.cantidad) AS total_unidades
-                FROM ventas_detalle vd
-                INNER JOIN productos p ON vd.id_producto = p.id
-                INNER JOIN ventas v ON vd.id_venta = v.id
-                WHERE DATE(v.created_at) = CURDATE() AND v.estado = 'Activo'
-                GROUP BY vd.id_producto, p.nombre
-                ORDER BY total_unidades DESC
-                LIMIT 1
-            ");
-            $productoEstrella = $stmtEstrella->fetch(PDO::FETCH_ASSOC);
-
-            $textoMetodos = "";
-            if (count($metodosPago) > 0) {
-                $lineasMetodos = [];
-                foreach ($metodosPago as $m) {
-                    $lineasMetodos[] = sprintf("  - %s: %s (%d venta/s)", $m['metodo_pago'], '$ ' . number_format($m['total_metodo'], 0, ',', '.'), $m['transacciones']);
-                }
-                $textoMetodos = implode("\n", $lineasMetodos);
-            } else {
-                $textoMetodos = "  - No se registraron ventas hoy.";
-            }
-
-            $textoEstrella = $productoEstrella 
-                ? sprintf("%s (%d unds)", $productoEstrella['nombre'], $productoEstrella['total_unidades'])
-                : "Ninguno hoy";
-
-            $response = [
-                'status' => 'success',
-                'action' => 'ventas_dia',
-                'fecha' => date('Y-m-d'),
-                'total_dia_raw' => $totalDia,
-                'total_dia_cop' => '$ ' . number_format($totalDia, 0, ',', '.'),
-                'total_transacciones' => $transaccionesDia,
-                'metodos_pago' => $metodosPago,
-                'metodos_pago_texto' => $textoMetodos,
-                'producto_estrella' => $textoEstrella,
-                'mensaje' => sprintf(
-                    "📊 **Reporte de Ventas de Hoy:**\n• Ventas de hoy: %s (%d venta/s)\n• Producto más vendido hoy: %s\n\n💵 **Métodos de pago hoy:**\n%s",
-                    '$ ' . number_format($totalDia, 0, ',', '.'),
-                    $transaccionesDia,
-                    $textoEstrella,
-                    $textoMetodos
-                )
-            ];
-            break;
-
-        case 'ventas_mes':
-            $stmt = $pdo->query("
-                SELECT COALESCE(SUM(total), 0) AS total_mes, COUNT(id) AS total_transacciones
-                FROM ventas
-                WHERE MONTH(created_at) = MONTH(CURDATE())
-                  AND YEAR(created_at) = YEAR(CURDATE())
-                  AND estado = 'Activo'
-            ");
-            $res = $stmt->fetch(PDO::FETCH_ASSOC);
-            $totalMes = floatval($res['total_mes']);
-            $transaccionesMes = intval($res['total_transacciones']);
-
-            $response = [
-                'status' => 'success',
-                'action' => 'ventas_mes',
-                'mes' => date('m/Y'),
-                'total_mes_raw' => $totalMes,
-                'total_mes_cop' => '$ ' . number_format($totalMes, 0, ',', '.'),
-                'total_transacciones' => $transaccionesMes,
-                'mensaje' => sprintf(
-                    "📅 **Ventas del mes (%s):** %s (%d ventas)",
-                    date('m/Y'),
-                    '$ ' . number_format($totalMes, 0, ',', '.'),
-                    $transaccionesMes
-                )
-            ];
-            break;
-
-        case 'top_productos':
-            $stmt = $pdo->query("
-                SELECT p.nombre, SUM(vd.cantidad) AS total_vendido, SUM(vd.subtotal) AS ingresos
-                FROM ventas_detalle vd
-                INNER JOIN productos p ON vd.id_producto = p.id
-                INNER JOIN ventas v ON vd.id_venta = v.id
-                WHERE MONTH(v.created_at) = MONTH(CURDATE())
-                  AND YEAR(v.created_at) = YEAR(CURDATE())
-                  AND v.estado = 'Activo'
-                GROUP BY vd.id_producto, p.nombre
-                ORDER BY total_vendido DESC
-                LIMIT 5
-            ");
-            $top = $stmt->fetchAll(PDO::FETCH_ASSOC);
-
-            $mensajeTop = "🏆 **Productos más vendidos del mes:**\n\n";
-            if (count($top) > 0) {
-                $pos = 1;
-                foreach ($top as $item) {
-                    $mensajeTop .= sprintf("%d. **%s**: %d unds - Ingresos: %s\n", $pos++, $item['nombre'], $item['total_vendido'], '$ ' . number_format($item['ingresos'], 0, ',', '.'));
-                }
-            } else {
-                $mensajeTop .= "No se registran ventas en el mes actual.";
-            }
-
-            $response = [
-                'status' => 'success',
-                'action' => 'top_productos',
-                'datos' => $top,
-                'mensaje' => trim($mensajeTop)
-            ];
-            break;
-
-        case 'bajo_stock':
-        case 'alerta_stock':
-            $stmt = $pdo->query("
-                SELECT nombre, stock_actual, stock_minimo
+            // 7. LISTA SUGERIDA DE PEDIDO AL PROVEEDOR
+            $stmtPedido = $pdo->query("
+                SELECT nombre, stock_actual, stock_minimo, (stock_minimo * 2 - stock_actual) AS sugerido
                 FROM productos
                 WHERE stock_actual <= stock_minimo AND estado = 'Activo'
                 ORDER BY stock_actual ASC
             ");
-            $productos = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            $articulosPedido = $stmtPedido->fetchAll(PDO::FETCH_ASSOC);
 
-            $mensajeStock = "⚠️ **Productos con stock bajo:**\n\n";
-            if (count($productos) > 0) {
-                foreach ($productos as $p) {
-                    $mensajeStock .= sprintf("• **%s**: Quedan %d unds (Stock mín: %d)\n", $p['nombre'], $p['stock_actual'], $p['stock_minimo']);
+            $txtPedidoProveedor = "";
+            if (count($articulosPedido) > 0) {
+                $lineasPed = [];
+                foreach ($articulosPedido as $ap) {
+                    $cantPedir = max(intval($ap['sugerido']), 5);
+                    $lineasPed[] = sprintf("  - **%s:** Quedan %d unds (Pedir sugerido: **%d unds**)", $ap['nombre'], $ap['stock_actual'], $cantPedir);
                 }
+                $txtPedidoProveedor = implode("\n", $lineasPed);
             } else {
-                $mensajeStock = "¡Excelente! No hay productos con stock crítico.";
+                $txtPedidoProveedor = "  - ¡Excelente! Todo el stock está surtido, no se necesitan pedidos urgentes.";
             }
 
-            $response = [
-                'status' => 'success',
-                'action' => 'alerta_stock',
-                'total_alertas' => count($productos),
-                'productos' => $productos,
-                'mensaje' => trim($mensajeStock)
-            ];
-            break;
-
-        case 'resumen':
-        case 'kpi':
-        default:
-            // 1. Ventas Día
-            $stmtDia = $pdo->query("
-                SELECT COALESCE(SUM(total), 0) AS total_dia, COUNT(id) AS transacciones_dia
-                FROM ventas
-                WHERE DATE(created_at) = CURDATE() AND estado = 'Activo'
-            ");
-            $resDia = $stmtDia->fetch(PDO::FETCH_ASSOC);
-            $totalDia = floatval($resDia['total_dia']);
-
-            // 2. Métodos de Pago Hoy
+            // 8. MÉTODOS DE PAGO HOY
             $stmtMetodos = $pdo->query("
                 SELECT metodo_pago, COALESCE(SUM(total), 0) AS total_metodo, COUNT(id) AS transacciones
                 FROM ventas
@@ -332,23 +261,7 @@ try {
             }
             $textoMetodos = count($lineasMetodos) > 0 ? implode("\n", $lineasMetodos) : "  - Sin ventas hoy";
 
-            // 3. Producto Estrella Hoy
-            $stmtEstrella = $pdo->query("
-                SELECT p.nombre, SUM(vd.cantidad) AS total_unidades
-                FROM ventas_detalle vd
-                INNER JOIN productos p ON vd.id_producto = p.id
-                INNER JOIN ventas v ON vd.id_venta = v.id
-                WHERE DATE(v.created_at) = CURDATE() AND v.estado = 'Activo'
-                GROUP BY vd.id_producto, p.nombre
-                ORDER BY total_unidades DESC
-                LIMIT 1
-            ");
-            $productoEstrella = $stmtEstrella->fetch(PDO::FETCH_ASSOC);
-            $textoEstrella = $productoEstrella 
-                ? sprintf("%s (%d unds)", $productoEstrella['nombre'], $productoEstrella['total_unidades'])
-                : "Ninguno hoy";
-
-            // 4. Ventas Mes
+            // 9. VENTAS Y GANANCIA MES
             $stmtMes = $pdo->query("
                 SELECT COALESCE(SUM(total), 0) AS total_mes, COUNT(id) AS transacciones_mes
                 FROM ventas
@@ -359,45 +272,59 @@ try {
             $resMes = $stmtMes->fetch(PDO::FETCH_ASSOC);
             $totalMes = floatval($resMes['total_mes']);
 
-            // 5. Alertas Stock
-            $stmtStock = $pdo->query("
-                SELECT COUNT(id) AS total_alerta
-                FROM productos
-                WHERE stock_actual <= stock_minimo AND estado = 'Activo'
+            $stmtGananciaMes = $pdo->query("
+                SELECT COALESCE(SUM((vd.precio_unitario - p.costo) * vd.cantidad), 0) AS ganancia_mes
+                FROM ventas_detalle vd
+                INNER JOIN productos p ON vd.id_producto = p.id
+                INNER JOIN ventas v ON vd.id_venta = v.id
+                WHERE MONTH(v.created_at) = MONTH(CURDATE())
+                  AND YEAR(v.created_at) = YEAR(CURDATE())
+                  AND v.estado = 'Activo'
             ");
-            $resStock = $stmtStock->fetch(PDO::FETCH_ASSOC);
-            $alertas = intval($resStock['total_alerta']);
+            $resGananciaMes = $stmtGananciaMes->fetch(PDO::FETCH_ASSOC);
+            $gananciaMes = floatval($resGananciaMes['ganancia_mes']);
 
-            // Formateo visual limpio sin dobles viñetas ni asteriscos innecesarios
+            // Formatear mensaje consolidado para Lily
             $mensajeConsolidado = sprintf(
-                "📋 **Reporte completo de hoy (Getsemaní POS)**\n\n• **Ventas de hoy:** %s (%d venta/s)\n• **Producto más vendido hoy:** %s\n\n💵 **Métodos de pago hoy:**\n%s\n\n• **Ventas del mes:** %s (%d ventas)\n• **Productos por agotar:** %d productos",
+                "📋 **Informe General Getsemaní POS:**\n\n" .
+                "• **Ventas de hoy:** %s (%d venta/s)\n" .
+                "• **Ganancia limpia de hoy:** %s\n" .
+                "• **Producto más vendido:** %s\n" .
+                "• **Comparativa con ayer:** %s\n\n" .
+                "💵 **Métodos de pago hoy:**\n%s\n\n" .
+                "📅 **Ventas del mes:** %s | **Ganancia mes:** %s (%d ventas)\n" .
+                "📦 **Valor total mercancía en tienda:** %s\n\n" .
+                "✝️ **Ventas por Categoría:**\n%s\n\n" .
+                "📝 **Sugerencia de pedido a proveedores:**\n%s",
                 '$ ' . number_format($totalDia, 0, ',', '.'),
                 intval($resDia['transacciones_dia']),
+                '$ ' . number_format($gananciaDia, 0, ',', '.'),
                 $textoEstrella,
+                $txtComparativa,
                 $textoMetodos,
                 '$ ' . number_format($totalMes, 0, ',', '.'),
+                '$ ' . number_format($gananciaMes, 0, ',', '.'),
                 intval($resMes['transacciones_mes']),
-                $alertas
+                '$ ' . number_format($valorInventarioVenta, 0, ',', '.'),
+                trim($mensajeCat),
+                $txtPedidoProveedor
             );
 
             $response = [
                 'status' => 'success',
                 'action' => 'resumen',
                 'fecha' => date('Y-m-d H:i:s'),
-                'ventas_dia' => [
-                    'monto_raw' => $totalDia,
-                    'monto_cop' => '$ ' . number_format($totalDia, 0, ',', '.'),
-                    'transacciones' => intval($resDia['transacciones_dia'])
-                ],
-                'metodos_pago_hoy' => $metodosPago,
+                'ventas_dia' => '$ ' . number_format($totalDia, 0, ',', '.'),
+                'ganancia_dia' => '$ ' . number_format($gananciaDia, 0, ',', '.'),
+                'producto_estrella' => $textoEstrella,
+                'ventas_ayer' => '$ ' . number_format($totalAyer, 0, ',', '.'),
+                'comparativa_ayer' => $txtComparativa,
+                'ventas_mes' => '$ ' . number_format($totalMes, 0, ',', '.'),
+                'ganancia_mes' => '$ ' . number_format($gananciaMes, 0, ',', '.'),
+                'ventas_categoria' => trim($mensajeCat),
+                'valor_inventario' => '$ ' . number_format($valorInventarioVenta, 0, ',', '.'),
+                'pedido_proveedor' => $txtPedidoProveedor,
                 'metodos_pago_texto' => $textoMetodos,
-                'producto_estrella_hoy' => $textoEstrella,
-                'ventas_mes' => [
-                    'monto_raw' => $totalMes,
-                    'monto_cop' => '$ ' . number_format($totalMes, 0, ',', '.'),
-                    'transacciones' => intval($resMes['transacciones_mes'])
-                ],
-                'productos_alerta_stock' => $alertas,
                 'mensaje' => $mensajeConsolidado
             ];
             break;
