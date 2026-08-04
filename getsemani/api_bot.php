@@ -36,10 +36,34 @@ if (!$action) {
 // Limpiar y validar fecha
 $fecha = date('Y-m-d'); // Por defecto hoy
 if (!empty($fechaParam)) {
-    // Si envían algo como "2026-07-21 15:30" o solo "2026-07-21", extraemos la fecha limpia
-    $tempFecha = date('Y-m-d', strtotime($fechaParam));
-    if ($tempFecha && $tempFecha !== '1970-01-01') {
-        $fecha = $tempFecha;
+    $fechaClean = trim($fechaParam);
+    
+    // 1. Detectar formato MM/YYYY o M/YYYY (ej: "07/2026" o "7/2026")
+    if (preg_match('/^(\d{1,2})[\/\-](\d{4})$/', $fechaClean, $m)) {
+        $mes = str_pad($m[1], 2, '0', STR_PAD_LEFT);
+        $anio = $m[2];
+        $fecha = "{$anio}-{$mes}-01";
+    }
+    // 2. Detectar formato YYYY-MM (ej: "2026-07")
+    elseif (preg_match('/^(\d{4})[\/\-](\d{1,2})$/', $fechaClean, $m)) {
+        $anio = $m[1];
+        $mes = str_pad($m[2], 2, '0', STR_PAD_LEFT);
+        $fecha = "{$anio}-{$mes}-01";
+    }
+    // 3. Formato fecha completa YYYY-MM-DD o DD/MM/YYYY
+    else {
+        // Si viene en formato latino DD/MM/YYYY (ej: "31/07/2026")
+        if (preg_match('/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/', $fechaClean, $m)) {
+            $dia = str_pad($m[1], 2, '0', STR_PAD_LEFT);
+            $mes = str_pad($m[2], 2, '0', STR_PAD_LEFT);
+            $anio = $m[3];
+            $fecha = "{$anio}-{$mes}-{$dia}";
+        } else {
+            $tempFecha = date('Y-m-d', strtotime($fechaClean));
+            if ($tempFecha && $tempFecha !== '1970-01-01') {
+                $fecha = $tempFecha;
+            }
+        }
     }
 }
 
