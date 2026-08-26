@@ -67,6 +67,18 @@ if (!empty($fechaParam)) {
     }
 }
 
+// Función auxiliar para convertir rutas de imágenes a URLs públicas completas
+function obtenerUrlImagen($rutaRelativa) {
+    if (empty($rutaRelativa)) return "";
+    $rutaLimpia = str_replace('../../', '', $rutaRelativa);
+    $rutaLimpia = ltrim($rutaLimpia, '/');
+    
+    $host = $_SERVER['HTTP_HOST'] ?? 'tecnicosuperiorneiva.com.co';
+    $scheme = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on') ? 'https' : 'http';
+    
+    return "{$scheme}://{$host}/GETSEMANI-SENA/getsemani/{$rutaLimpia}";
+}
+
 if (!$action) {
     $action = 'resumen';
 }
@@ -84,7 +96,7 @@ try {
             }
 
             $stmtBusqueda = $pdo->prepare("
-                SELECT p.nombre, p.precio_venta, p.stock_actual, p.stock_minimo, c.nombre AS categoria
+                SELECT p.nombre, p.precio_venta, p.stock_actual, p.stock_minimo, p.imagen, c.nombre AS categoria
                 FROM productos p
                 INNER JOIN categorias c ON p.id_categoria = c.id
                 WHERE (p.nombre LIKE :term OR p.descripcion LIKE :term OR c.nombre LIKE :term)
@@ -95,9 +107,13 @@ try {
             $stmtBusqueda->execute([':term' => "%{$query}%"]);
             $resultados = $stmtBusqueda->fetchAll(PDO::FETCH_ASSOC);
 
+            $primeraImagen = "";
             if (count($resultados) > 0) {
                 $lineasRes = [];
-                foreach ($resultados as $item) {
+                foreach ($resultados as $idx => $item) {
+                    if ($idx === 0 && !empty($item['imagen'])) {
+                        $primeraImagen = obtenerUrlImagen($item['imagen']);
+                    }
                     $alertaTxt = ($item['stock_actual'] <= $item['stock_minimo']) ? " (⚠️ Stock bajo)" : "";
                     $lineasRes[] = sprintf(
                         "• **%s** (%s): %s - Quedan **%d unidades**%s",
@@ -119,6 +135,7 @@ try {
                 'query' => $query,
                 'total_encontrados' => count($resultados),
                 'productos' => $resultados,
+                'imagen_producto' => $primeraImagen,
                 'mensaje' => $textoMensaje
             ];
             break;
@@ -127,6 +144,24 @@ try {
         case 'resumen_mes':
             $mesActual = date('m', strtotime($fecha));
             $anioActual = date('Y', strtotime($fecha));
+
+            // Si no especificaron fecha en la URL y el mes en curso tiene 0 ventas, buscar si el mes anterior sí tiene ventas
+            if (empty($fechaParam)) {
+                $stmtCheck = $pdo->prepare("SELECT COUNT(id) FROM ventas WHERE MONTH(created_at) = :mes AND YEAR(created_at) = :anio AND estado = 'Activo'");
+                $stmtCheck->execute([':mes' => $mesActual, ':anio' => $anioActual]);
+                if (intval($stmtCheck->fetchColumn()) === 0) {
+                    $fechaMesAnterior = date('Y-m-d', strtotime('first day of last month'));
+                    $mesAnt = date('m', strtotime($fechaMesAnterior));
+                    $anioAnt = date('Y', strtotime($fechaMesAnterior));
+                    $stmtCheckAnt = $pdo->prepare("SELECT COUNT(id) FROM ventas WHERE MONTH(created_at) = :mes AND YEAR(created_at) = :anio AND estado = 'Activo'");
+                    $stmtCheckAnt->execute([':mes' => $mesAnt, ':anio' => $anioAnt]);
+                    if (intval($stmtCheckAnt->fetchColumn()) > 0) {
+                        $fecha = $fechaMesAnterior;
+                        $mesActual = $mesAnt;
+                        $anioActual = $anioAnt;
+                    }
+                }
+            }
             $mesTexto = date('m/Y', strtotime($fecha));
 
             // Ventas Mes
@@ -151,6 +186,26 @@ try {
             $stmtGananciaMes->execute([':mes' => $mesActual, ':anio' => $anioActual]);
             $resGananciaMes = $stmtGananciaMes->fetch(PDO::FETCH_ASSOC);
             $gananciaMes = floatval($resGananciaMes['ganancia_mes']);
+
+            // Producto Estrella del Mes (con imagen)
+            $stmtEstrellaMes = $pdo->prepare("
+                SELECT p.nombre, p.imagen, SUM(vd.cantidad) AS total_unidades
+                FROM ventas_detalle vd
+                INNER JOIN productos p ON vd.id_producto = p.id
+                INNER JOIN ventas v ON vd.id_venta = v.id
+                WHERE MONTH(v.created_at) = :mes AND YEAR(v.created_at) = :anio AND v.estado = 'Activo'
+                GROUP BY vd.id_producto, p.nombre, p.imagen
+                ORDER BY total_unidades DESC
+                LIMIT 1
+            ");
+            $stmtEstrellaMes->execute([':mes' => $mesActual, ':anio' => $anioActual]);
+            $prodEstrellaMes = $stmtEstrellaMes->fetch(PDO::FETCH_ASSOC);
+            $textoEstrellaMes = $prodEstrellaMes 
+                ? sprintf("%s (%d unidades)", $prodEstrellaMes['nombre'], $prodEstrellaMes['total_unidades'])
+                : "Ninguno en este mes";
+            $imagenEstrellaMes = ($prodEstrellaMes && !empty($prodEstrellaMes['imagen'])) 
+                ? obtenerUrlImagen($prodEstrellaMes['imagen']) 
+                : "";
 
             // Ventas por Categoría del Mes
             $stmtCat = $pdo->prepare("
@@ -234,6 +289,7 @@ try {
                 "📅 **Reporte Mensual Acumulado (%s):**\n\n" .
                 "• **Ventas totales del mes:** %s (%d ventas)\n" .
                 "• **Ganancia neta del mes:** %s\n" .
+                "⭐ **Producto estrella del mes:** %s\n" .
                 "📦 **Valor de mercancía en tienda:** %s\n\n" .
                 "%s\n" .
                 "📝 **Sugerencia de pedido a proveedores:**\n%s",
@@ -241,6 +297,7 @@ try {
                 '$ ' . number_format($totalMes, 0, ',', '.'),
                 $transaccionesMes,
                 '$ ' . number_format($gananciaMes, 0, ',', '.'),
+                $textoEstrellaMes,
                 '$ ' . number_format($valorInventarioVenta, 0, ',', '.'),
                 trim($mensajeCat),
                 $txtPedidoProveedor
@@ -252,6 +309,8 @@ try {
                 'mes' => $mesTexto,
                 'ventas_mes' => '$ ' . number_format($totalMes, 0, ',', '.'),
                 'ganancia_mes' => '$ ' . number_format($gananciaMes, 0, ',', '.'),
+                'producto_estrella' => $textoEstrellaMes,
+                'imagen_estrella' => $imagenEstrellaMes,
                 'ventas_categoria' => trim($mensajeCat),
                 'valor_inventario' => '$ ' . number_format($valorInventarioVenta, 0, ',', '.'),
                 'pedido_proveedor' => $txtPedidoProveedor,
@@ -313,12 +372,12 @@ try {
 
             // 4. PRODUCTO ESTRELLA DEL DÍA
             $stmtEstrellaHoy = $pdo->prepare("
-                SELECT p.nombre, SUM(vd.cantidad) AS total_unidades
+                SELECT p.nombre, p.imagen, SUM(vd.cantidad) AS total_unidades
                 FROM ventas_detalle vd
                 INNER JOIN productos p ON vd.id_producto = p.id
                 INNER JOIN ventas v ON vd.id_venta = v.id
                 WHERE DATE(v.created_at) = :fecha AND v.estado = 'Activo'
-                GROUP BY vd.id_producto, p.nombre
+                GROUP BY vd.id_producto, p.nombre, p.imagen
                 ORDER BY total_unidades DESC
                 LIMIT 1
             ");
@@ -327,6 +386,9 @@ try {
             $textoEstrella = $prodEstrellaHoy 
                 ? sprintf("%s (%d unidades)", $prodEstrellaHoy['nombre'], $prodEstrellaHoy['total_unidades'])
                 : "Ninguno en esta fecha";
+            $imagenEstrellaDia = ($prodEstrellaHoy && !empty($prodEstrellaHoy['imagen'])) 
+                ? obtenerUrlImagen($prodEstrellaHoy['imagen']) 
+                : "";
 
             // 5. MÉTODOS DE PAGO DEL DÍA
             $stmtMetodos = $pdo->prepare("
@@ -419,6 +481,7 @@ try {
                 'ventas_dia' => '$ ' . number_format($totalDia, 0, ',', '.'),
                 'ganancia_dia' => '$ ' . number_format($gananciaDia, 0, ',', '.'),
                 'producto_estrella' => $textoEstrella,
+                'imagen_estrella' => $imagenEstrellaDia,
                 'ventas_ayer' => '$ ' . number_format($totalAyer, 0, ',', '.'),
                 'comparativa_ayer' => $txtComparativa,
                 'metodos_pago_texto' => $textoMetodos,
