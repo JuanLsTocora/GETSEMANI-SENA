@@ -67,7 +67,7 @@ if (!empty($fechaParam)) {
     }
 }
 
-// Función auxiliar para convertir rutas de imágenes a URLs públicas completas
+// Función auxiliar para convertir rutas de imagenes a URLs públicas completas
 function obtenerUrlImagen($rutaRelativa) {
     if (empty($rutaRelativa)) return "";
     $rutaLimpia = str_replace('../../', '', $rutaRelativa);

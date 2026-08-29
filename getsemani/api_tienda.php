@@ -1,5 +1,8 @@
 <?php
 // api_tienda.php - Endpoint API para la tienda web
+ini_set('display_errors', 0);
+error_reporting(E_ALL);
+
 header("Access-Control-Allow-Origin: *");
 header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With");
 header("Access-Control-Allow-Methods: GET, POST, OPTIONS");
@@ -27,43 +30,94 @@ if (!$action) {
 // Función auxiliar para convertir rutas de imágenes a URLs públicas
 function obtenerUrlImagen($rutaRelativa) {
     if (empty($rutaRelativa)) return "";
-    $rutaLimpia = str_replace('../../', '', $rutaRelativa);
+    $rutaLimpia = str_replace(['../../', '../', './'], '', $rutaRelativa);
     $rutaLimpia = ltrim($rutaLimpia, '/');
     
-    // Aquí forzamos localhost porque la tienda local consultará a localhost
     $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
     $scheme = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on') ? 'https' : 'http';
+    $dirActual = dirname($_SERVER['SCRIPT_NAME']);
+    $dirActual = rtrim(str_replace('\\', '/', $dirActual), '/');
     
-    return "{$scheme}://{$host}/PHP/Antigravity PRUEBA/GETSEMANI-SENA/getsemani/{$rutaLimpia}";
+    return "{$scheme}://{$host}{$dirActual}/{$rutaLimpia}";
 }
 
 try {
     switch ($action) {
+        case 'banners':
+            $banners = [];
+            try {
+                $stmt = $pdo->query("SELECT * FROM banners_inicio WHERE activo = 1 ORDER BY orden ASC, id DESC");
+                $resultados = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                foreach ($resultados as $row) {
+                    $banners[] = [
+                        'id' => (string)$row['id'],
+                        'image' => obtenerUrlImagen($row['ruta_imagen']),
+                        'title' => $row['titulo'],
+                        'description' => $row['descripcion']
+                    ];
+                }
+            } catch (Throwable $t) {
+                // Si la tabla no existe aún, devuelve array vacío en vez de error
+                $banners = [];
+            }
+            
+            echo json_encode([
+                'status' => 'success',
+                'data' => $banners
+            ], JSON_UNESCAPED_UNICODE);
+            break;
+            
         case 'productos':
-            $stmt = $pdo->query("
-                SELECT p.id, p.nombre, p.precio_venta, p.descripcion, p.imagen, p.stock_actual, c.nombre AS categoria
-                FROM productos p
-                LEFT JOIN categorias c ON p.id_categoria = c.id
-                WHERE p.estado = 'Activo' AND p.stock_actual > 0
-                ORDER BY p.nombre ASC
-            ");
-            $resultados = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            $sort = $_GET['sort'] ?? '';
+            
+            $selectExtra = "";
+            $orderBy = "ORDER BY p.nombre ASC";
+            
+            if ($sort === 'vendidos') {
+                $selectExtra = ", (SELECT COALESCE(SUM(cantidad), 0) FROM ventas_detalle WHERE id_producto = p.id) as total_vendido";
+                $orderBy = "ORDER BY total_vendido DESC, p.nombre ASC";
+            } elseif ($sort === 'nuevos') {
+                $orderBy = "ORDER BY p.id DESC";
+            }
+            
+            // Intento con consulta avanzada
+            try {
+                $query = "
+                    SELECT p.id, p.nombre, p.precio_venta, p.descripcion, p.imagen, p.stock_actual, c.nombre AS categoria $selectExtra
+                    FROM productos p
+                    LEFT JOIN categorias c ON p.id_categoria = c.id
+                    WHERE p.estado = 'Activo' AND p.stock_actual > 0
+                    $orderBy
+                ";
+                $stmt = $pdo->query($query);
+                $resultados = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            } catch (Throwable $e1) {
+                // Fallback: consulta simple si no existe ventas_detalle
+                $querySimple = "
+                    SELECT p.id, p.nombre, p.precio_venta, p.descripcion, p.imagen, p.stock_actual, c.nombre AS categoria
+                    FROM productos p
+                    LEFT JOIN categorias c ON p.id_categoria = c.id
+                    WHERE p.estado = 'Activo' AND p.stock_actual > 0
+                    ORDER BY p.id DESC
+                ";
+                $stmt = $pdo->query($querySimple);
+                $resultados = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            }
             
             $productos = [];
             foreach ($resultados as $row) {
-                // Parsear la categoría para generar el slug que espera el front (ej: "Imágenes Religiosas" -> "imagenes")
-                $catSlug = strtolower(str_replace([' ', 'í', 'á', 'é', 'ó', 'ú'], ['_', 'i', 'a', 'e', 'o', 'u'], $row['categoria']));
+                $catSlug = strtolower(str_replace([' ', 'á', 'é', 'í', 'ó', 'ú', 'ñ'], ['_', 'a', 'e', 'i', 'o', 'u', 'n'], $row['categoria'] ?? 'general'));
                 
                 $productos[] = [
                     'id' => (string)$row['id'],
                     'name' => $row['nombre'],
                     'price' => (float)$row['precio_venta'],
                     'category' => $catSlug,
-                    'categoryName' => $row['categoria'],
-                    'material' => 'Catálogo General', // Valor por defecto
+                    'categoryName' => $row['categoria'] ?? 'General',
+                    'material' => 'Catálogo General',
                     'image' => obtenerUrlImagen($row['imagen']),
-                    'shortDescription' => mb_substr($row['descripcion'], 0, 80) . '...',
-                    'description' => $row['descripcion'],
+                    'shortDescription' => mb_substr($row['descripcion'] ?? '', 0, 80) . '...',
+                    'description' => $row['descripcion'] ?? '',
                     'stock' => (int)$row['stock_actual']
                 ];
             }
@@ -82,13 +136,11 @@ try {
                 throw new Exception("Datos de pedido inválidos o carrito vacío.");
             }
             
-            // Iniciar transacción
             $pdo->beginTransaction();
             
             $total = (float)$data['total'];
             $metodo_pago = isset($data['metodo_pago']) ? $data['metodo_pago'] : 'Pedido Web';
             
-            // Insertar venta
             $stmtVenta = $pdo->prepare("
                 INSERT INTO ventas (total, metodo_pago, estado, created_at)
                 VALUES (:total, :metodo_pago, 'Activo', NOW())
@@ -99,14 +151,12 @@ try {
             ]);
             $id_venta = $pdo->lastInsertId();
             
-            // Procesar cada línea del pedido
             foreach ($data['lines'] as $line) {
                 $id_producto = (int)$line['productId'];
                 $cantidad = (int)$line['qty'];
                 $precio_unitario = (float)$line['price'];
                 $subtotal = $cantidad * $precio_unitario;
                 
-                // Verificar stock
                 $stmtCheck = $pdo->prepare("SELECT stock_actual, nombre FROM productos WHERE id = :id");
                 $stmtCheck->execute([':id' => $id_producto]);
                 $prod = $stmtCheck->fetch(PDO::FETCH_ASSOC);
@@ -115,7 +165,6 @@ try {
                     throw new Exception("Stock insuficiente para el producto ID: {$id_producto}");
                 }
                 
-                // Insertar detalle
                 $stmtDetalle = $pdo->prepare("
                     INSERT INTO ventas_detalle (id_venta, id_producto, cantidad, precio_unitario, subtotal)
                     VALUES (:id_venta, :id_producto, :cantidad, :precio_unitario, :subtotal)
@@ -128,7 +177,6 @@ try {
                     ':subtotal' => $subtotal
                 ]);
                 
-                // Descontar stock
                 $stmtUpdateStock = $pdo->prepare("
                     UPDATE productos SET stock_actual = stock_actual - :cantidad WHERE id = :id
                 ");
@@ -148,15 +196,28 @@ try {
             break;
             
         default:
-            throw new Exception("Acción no válida.");
+            echo json_encode([
+                'status' => 'info',
+                'mensaje' => 'API de Tienda Getsemaní funcionando correctamente.',
+                'endpoints_disponibles' => [
+                    '?action=productos',
+                    '?action=productos&sort=vendidos',
+                    '?action=productos&sort=nuevos',
+                    '?action=banners',
+                    'POST ?action=crear_pedido'
+                ]
+            ], JSON_UNESCAPED_UNICODE);
+            break;
     }
-} catch (Exception $e) {
+} catch (Throwable $e) {
     if (isset($pdo) && $pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    http_response_code(500);
     echo json_encode([
         'status' => 'error',
-        'mensaje' => $e->getMessage()
+        'mensaje' => $e->getMessage(),
+        'archivo' => basename($e->getFile()),
+        'linea' => $e->getLine()
     ], JSON_UNESCAPED_UNICODE);
 }
+?>

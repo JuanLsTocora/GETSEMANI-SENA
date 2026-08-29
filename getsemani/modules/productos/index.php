@@ -18,7 +18,7 @@ try {
 <div class="row mb-4 align-items-center">
     <div class="col-md-6">
         <h3 class="fw-bold text-dark"><i class="fa-solid fa-box text-dorado"></i> Gestión de Productos</h3>
-        <p class="text-muted mb-0">Administra los artículos religiosos, precios, stock e imágenes de tu inventario.</p>
+        <p class="text-muted mb-0">Administra los artículos religiosos, precios, stock e imagenes de tu inventario.</p>
     </div>
     <div class="col-md-6 text-md-end mt-3 mt-md-0">
         <button class="btn bg-dorado fw-bold text-white px-4 shadow-sm btn-nuevo-producto" data-bs-toggle="modal" data-bs-target="#modalProducto" onclick="prepararFormulario('crear')">
@@ -59,7 +59,7 @@ try {
                 <h5 class="modal-title fw-bold" id="modalProductoLabel"><span id="txtTituloModal">Nuevo</span> Producto</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <!-- Formulario con enctype para admitir la carga de imágenes -->
+            <!-- Formulario con enctype para admitir la carga de imagenes -->
             <form id="formProducto" enctype="multipart/form-data">
                 <div class="modal-body p-4">
                     <!-- Campos ocultos de control -->

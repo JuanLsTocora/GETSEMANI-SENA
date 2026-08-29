@@ -30,6 +30,9 @@ $current_page = basename(dirname($_SERVER['PHP_SELF']));
         <li class="<?php echo ($current_page == 'reportes') ? 'active' : ''; ?>">
             <a href="../../modules/reportes/index.php"><i class="fa-solid fa-file-invoice-dollar"></i> Reportes</a>
         </li>
+        <li class="<?php echo ($current_page == 'banners') ? 'active' : ''; ?>">
+            <a href="../../modules/banners/index.php"><i class="fa-solid fa-images"></i> Gestión de Banners</a>
+        </li>
         <li class="<?php echo ($current_page == 'configuracion') ? 'active' : ''; ?>">
             <a href="../../modules/configuracion/index.php"><i class="fa-solid fa-gear"></i> Configuración</a>
         </li>

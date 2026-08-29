@@ -43,7 +43,7 @@ try {
 
             $carrito = json_decode($carritoJson, true);
 
-            // Validar que el carrito no esté vacío
+            // Validar que el carrito no está vacío
             if (empty($carrito)) {
                 echo json_encode(['status' => 'error', 'message' => 'El carrito de compras está vacío.']);
                 exit;

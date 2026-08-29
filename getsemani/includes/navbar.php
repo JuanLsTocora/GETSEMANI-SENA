@@ -13,7 +13,10 @@
                     <i class="fa-solid fa-user-circle me-1 text-dorado"></i> 
                     <?php echo isset($_SESSION['nombre_admin']) ? $_SESSION['nombre_admin'] : 'Administrador'; ?>
                 </span>
-                <a href="../../logout/index.php" class="btn btn-dark btn-sm">
+                <a href="../../" class="btn btn-outline-dark btn-sm me-2" title="Ir a la Tienda Web">
+                    <i class="fa-solid fa-store me-1 text-dorado"></i> Tienda Web
+                </a>
+                <a href="../../logout/index.php" class="btn btn-dark btn-sm" title="Cerrar Sesión">
                     <i class="fa-solid fa-sign-out-alt"></i> Salir
                 </a>
             </div>
