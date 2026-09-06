@@ -16,6 +16,22 @@ if (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'OPTIONS
 
 require_once __DIR__ . '/config/conexion.php';
 
+// Auto-migración defensiva de la base de datos (material y galería)
+try {
+    $pdo->exec("ALTER TABLE productos ADD COLUMN material VARCHAR(100) DEFAULT 'General'");
+} catch (Throwable $tMig1) {}
+
+try {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS productos_imagenes (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        id_producto INT NOT NULL,
+        ruta_imagen VARCHAR(255) NOT NULL,
+        orden INT DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX (id_producto)
+    )");
+} catch (Throwable $tMig2) {}
+
 $action = $_GET['action'] ?? null;
 if (!$action) {
     $inputRaw = @file_get_contents('php://input');
@@ -35,8 +51,9 @@ function obtenerUrlImagen($rutaRelativa) {
     
     $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
     $scheme = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on') ? 'https' : 'http';
-    $dirActual = dirname($_SERVER['SCRIPT_NAME']);
-    $dirActual = rtrim(str_replace('\\', '/', $dirActual), '/');
+    $dirActual = isset($_SERVER['SCRIPT_NAME']) ? dirname($_SERVER['SCRIPT_NAME']) : '';
+    $dirActual = rtrim(str_replace('\\', '/', $dirActual), '/.');
+    if ($dirActual === '.') $dirActual = '';
     
     return "{$scheme}://{$host}{$dirActual}/{$rutaLimpia}";
 }
@@ -71,6 +88,15 @@ try {
         case 'productos':
             $sort = $_GET['sort'] ?? '';
             
+            // Comprobar si la columna 'material' existe para evitar error 1054
+            $hasMaterial = false;
+            try {
+                $chkCol = $pdo->query("SHOW COLUMNS FROM productos LIKE 'material'");
+                $hasMaterial = ($chkCol && $chkCol->fetch() !== false);
+            } catch (Throwable $tCol) {}
+
+            $selectMaterial = $hasMaterial ? "COALESCE(p.material, 'General') AS material" : "'General' AS material";
+
             $selectExtra = "";
             $orderBy = "ORDER BY p.nombre ASC";
             
@@ -81,30 +107,44 @@ try {
                 $orderBy = "ORDER BY p.id DESC";
             }
             
+            $resultados = [];
             try {
                 $query = "
                     SELECT p.id, p.nombre, p.precio_venta, p.descripcion, p.imagen, p.stock_actual, 
-                           COALESCE(p.material, 'General') AS material,
-                           c.nombre AS categoria $selectExtra
+                           {$selectMaterial},
+                           c.nombre AS categoria {$selectExtra}
                     FROM productos p
                     LEFT JOIN categorias c ON p.id_categoria = c.id
                     WHERE p.estado = 'Activo' AND p.stock_actual > 0
-                    $orderBy
+                    {$orderBy}
                 ";
                 $stmt = $pdo->query($query);
                 $resultados = $stmt->fetchAll(PDO::FETCH_ASSOC);
             } catch (Throwable $e1) {
-                $querySimple = "
-                    SELECT p.id, p.nombre, p.precio_venta, p.descripcion, p.imagen, p.stock_actual, 
-                           COALESCE(p.material, 'General') AS material,
-                           c.nombre AS categoria
-                    FROM productos p
-                    LEFT JOIN categorias c ON p.id_categoria = c.id
-                    WHERE p.estado = 'Activo' AND p.stock_actual > 0
-                    ORDER BY p.id DESC
-                ";
-                $stmt = $pdo->query($querySimple);
-                $resultados = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                try {
+                    $querySimple = "
+                        SELECT p.id, p.nombre, p.precio_venta, p.descripcion, p.imagen, p.stock_actual, 
+                               {$selectMaterial},
+                               c.nombre AS categoria
+                        FROM productos p
+                        LEFT JOIN categorias c ON p.id_categoria = c.id
+                        WHERE p.estado = 'Activo' AND p.stock_actual > 0
+                        ORDER BY p.id DESC
+                    ";
+                    $stmt = $pdo->query($querySimple);
+                    $resultados = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                } catch (Throwable $e2) {
+                    $queryUltra = "
+                        SELECT p.id, p.nombre, p.precio_venta, p.descripcion, p.imagen, p.stock_actual,
+                               'General' AS material,
+                               'General' AS categoria
+                        FROM productos p
+                        WHERE p.estado = 'Activo'
+                        ORDER BY p.id DESC
+                    ";
+                    $stmt = $pdo->query($queryUltra);
+                    $resultados = $stmt->fetchAll(PDO::FETCH_ASSOC);
+                }
             }
 
             // Consultar imágenes adicionales de la tabla productos_imagenes
