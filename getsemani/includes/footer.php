@@ -20,15 +20,19 @@
 <!-- Lógica del Menú Lateral -->
 <script>
     document.addEventListener("DOMContentLoaded", function() {
-        document.getElementById('sidebarCollapse').addEventListener('click', function() {
-            document.getElementById('sidebar').classList.toggle('active');
-        });
+        var btn = document.getElementById('sidebarCollapse');
+        if (btn) {
+            btn.addEventListener('click', function() {
+                var sb = document.getElementById('sidebar');
+                if (sb) sb.classList.toggle('active');
+            });
+        }
     });
 </script>
 
 <!-- Botpress Webchat Flotante (Lily - Asistente POS Getsemaní) -->
-<script src="https://cdn.botpress.cloud/webchat/v3.6/inject.js"></script>
-<script src="https://files.bpcontent.cloud/2026/03/24/16/20260324162100-NJBANEQR.js" defer></script>
+<script src="https://cdn.botpress.cloud/webchat/v3.7/inject.js"></script>
+<script src="https://files.bpcontent.cloud/2026/08/12/01/20260812011240-H8H750U4.js" defer></script>
 
 </body>
 </html>

@@ -1,215 +1,196 @@
 <?php
 // /modules/productos/procesar.php
-// Se requiere el archivo de conexión a la base de datos usando PDO
+session_start();
+header('Content-Type: application/json; charset=UTF-8');
+
+if (!isset($_SESSION['id_administrador'])) {
+    echo json_encode(['status' => 'error', 'message' => 'Acceso denegado. Debe iniciar sesión.']);
+    exit;
+}
+
 require_once '../../config/conexion.php';
 
-// Establecer cabecera para retornar respuestas en formato JSON
-header('Content-Type: application/json');
+// Auto-migración de la base de datos
+try {
+    $pdo->exec("ALTER TABLE productos ADD COLUMN material VARCHAR(100) DEFAULT 'General'");
+} catch (Exception $e) {}
 
-// Obtener la acción solicitada por POST o GET
-$accion = $_POST['accion'] ?? $_GET['accion'] ?? '';
+try {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS productos_imagenes (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        id_producto INT NOT NULL,
+        ruta_imagen VARCHAR(255) NOT NULL,
+        orden INT DEFAULT 0,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        INDEX (id_producto)
+    )");
+} catch (Exception $e) {}
+
+$accion = $_REQUEST['accion'] ?? '';
 
 try {
     switch ($accion) {
         case 'listar':
-            // Consulta para obtener todos los productos activos y asociar el nombre de su categoría
-            $consultaSql = "SELECT p.id, p.codigo, p.codigo_barras, p.nombre, p.descripcion, 
-                                   p.id_categoria, c.nombre AS nombre_categoria, p.costo, 
-                                   p.precio_venta, p.stock_actual, p.stock_minimo, p.imagen, p.estado 
-                            FROM productos p 
-                            INNER JOIN categorias c ON p.id_categoria = c.id 
-                            WHERE p.estado = 'Activo' 
-                            ORDER BY p.id DESC";
-            
-            $sentencia = $pdo->query($consultaSql);
+            $sentencia = $pdo->query("SELECT 
+                p.id, p.codigo, p.codigo_barras, p.nombre, p.descripcion, 
+                p.id_categoria, c.nombre AS categoria, p.costo, p.precio_venta, 
+                p.stock_actual, p.stock_minimo, p.imagen, p.estado,
+                COALESCE(p.material, 'General') AS material
+            FROM productos p
+            LEFT JOIN categorias c ON p.id_categoria = c.id
+            WHERE p.estado = 'Activo'
+            ORDER BY p.id DESC");
             $productos = $sentencia->fetchAll(PDO::FETCH_ASSOC);
-            
-            // Retornar la lista en formato JSON compatible con DataTables
-            echo json_encode(['status' => 'success', 'data' => $productos]);
+            echo json_encode(['data' => $productos], JSON_UNESCAPED_UNICODE);
             break;
 
         case 'guardar':
-            // Recibir y sanitizar las entradas del formulario
+            $codigo = trim($_POST['codigo'] ?? '');
+            $codigoBarras = trim($_POST['codigo_barras'] ?? '');
             $nombre = trim($_POST['nombre'] ?? '');
             $descripcion = trim($_POST['descripcion'] ?? '');
             $idCategoria = intval($_POST['id_categoria'] ?? 0);
+            $material = trim($_POST['material'] ?? 'General');
             $costo = floatval($_POST['costo'] ?? 0);
             $precioVenta = floatval($_POST['precio_venta'] ?? 0);
             $stockActual = intval($_POST['stock_actual'] ?? 0);
             $stockMinimo = intval($_POST['stock_minimo'] ?? 5);
-            $rutaImagenDestino = null;
 
-            // Validar campos obligatorios
-            if (empty($nombre) || empty($idCategoria) || $costo <= 0 || $precioVenta <= 0) {
-                echo json_encode(['status' => 'error', 'message' => 'Por favor complete todos los campos obligatorios con valores válidos.']);
+            if (empty($codigo) || empty($nombre) || empty($idCategoria) || $costo <= 0 || $precioVenta <= 0) {
+                echo json_encode(['status' => 'error', 'message' => 'Por favor complete todos los campos obligatorios.']);
                 exit;
             }
 
-            // Generar código único automáticamente en formato PRD-XXXXXX (siendo X dígitos numéricos)
-            // Se realiza la verificación en base de datos para asegurar su unicidad absoluta
-            do {
-                $codigo = 'PRD-' . str_pad(mt_rand(100000, 999999), 6, '0', STR_PAD_LEFT);
-                $sentenciaVerificar = $pdo->prepare("SELECT id FROM productos WHERE codigo = :codigo");
-                $sentenciaVerificar->execute([':codigo' => $codigo]);
-            } while ($sentenciaVerificar->fetch());
+            // Validar unicidad de código
+            $checkCodigo = $pdo->prepare("SELECT id FROM productos WHERE codigo = :codigo AND estado = 'Activo'");
+            $checkCodigo->execute([':codigo' => $codigo]);
+            if ($checkCodigo->fetch()) {
+                echo json_encode(['status' => 'error', 'message' => 'El código de producto ya existe en el inventario.']);
+                exit;
+            }
 
-            // El código de barras se setea en NULL por defecto ya que no se solicita
-            $codigoBarras = null;
+            // Subir imagen principal
+            $rutaImagenDestino = null;
+            $carpetaDestino = '../../uploads/productos/';
+            if (!is_dir($carpetaDestino)) {
+                mkdir($carpetaDestino, 0777, true);
+            }
 
-            // Procesar la subida de la imagen si se envió un archivo y no contiene errores
             if (isset($_FILES['imagen']) && $_FILES['imagen']['error'] === UPLOAD_ERR_OK) {
-                $archivoNombre = $_FILES['imagen']['name'];
-                $archivoTemporal = $_FILES['imagen']['tmp_name'];
-                $archivoTamano = $_FILES['imagen']['size'];
-                $archivoExtension = strtolower(pathinfo($archivoNombre, PATHINFO_EXTENSION));
-
-                // Extensiones permitidas para la imagen
-                $extensionesPermitidas = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
-                if (!in_array($archivoExtension, $extensionesPermitidas)) {
-                    echo json_encode(['status' => 'error', 'message' => 'Formato de imagen no permitido (solo JPG, JPEG, PNG, WEBP, GIF).']);
-                    exit;
-                }
-
-                // Validar que el tamaño no supere los 2MB
-                $tamanoMaximo = 2 * 1024 * 1024; // 2 Megabytes
-                if ($archivoTamano > $tamanoMaximo) {
-                    echo json_encode(['status' => 'error', 'message' => 'El tamaño de la imagen no debe superar los 2MB.']);
-                    exit;
-                }
-
-                // Definir carpeta de destino
-                $carpetaDestino = '../../uploads/productos/';
-                // Generar nombre de archivo único
-                $nuevoNombreArchivo = uniqid('prod_', true) . '.' . $archivoExtension;
-                $rutaDestinoFisico = $carpetaDestino . $nuevoNombreArchivo;
-
-                // Crear carpeta si no existe (mecanismo de respaldo)
-                if (!is_dir($carpetaDestino)) {
-                    mkdir($carpetaDestino, 0777, true);
-                }
-
-                // Mover el archivo subido a la carpeta destino
-                if (move_uploaded_file($archivoTemporal, $rutaDestinoFisico)) {
-                    // Guardamos la ruta relativa para persistir en la base de datos
-                    $rutaImagenDestino = 'uploads/productos/' . $nuevoNombreArchivo;
-                } else {
-                    echo json_encode(['status' => 'error', 'message' => 'Error al mover la imagen al servidor.']);
-                    exit;
+                $ext = strtolower(pathinfo($_FILES['imagen']['name'], PATHINFO_EXTENSION));
+                if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'])) {
+                    $nuevoNombre = uniqid('prod_', true) . '.' . $ext;
+                    if (move_uploaded_file($_FILES['imagen']['tmp_name'], $carpetaDestino . $nuevoNombre)) {
+                        $rutaImagenDestino = 'uploads/productos/' . $nuevoNombre;
+                    }
                 }
             }
 
-            // Insertar el nuevo producto usando sentencias preparadas de PDO
-            $sentenciaInsertar = $pdo->prepare("INSERT INTO productos 
-                (codigo, codigo_barras, nombre, descripcion, id_categoria, costo, precio_venta, stock_actual, stock_minimo, imagen, estado) 
+            // Insertar producto
+            $stmt = $pdo->prepare("INSERT INTO productos 
+                (codigo, codigo_barras, nombre, descripcion, id_categoria, material, costo, precio_venta, stock_actual, stock_minimo, imagen, estado) 
                 VALUES 
-                (:codigo, :codigo_barras, :nombre, :descripcion, :id_categoria, :costo, :precio_venta, :stock_actual, :stock_minimo, :imagen, 'Activo')");
+                (:codigo, :codigo_barras, :nombre, :descripcion, :id_categoria, :material, :costo, :precio_venta, :stock_actual, :stock_minimo, :imagen, 'Activo')");
 
-            $sentenciaInsertar->execute([
+            $stmt->execute([
                 ':codigo' => $codigo,
                 ':codigo_barras' => $codigoBarras,
                 ':nombre' => $nombre,
                 ':descripcion' => $descripcion,
                 ':id_categoria' => $idCategoria,
+                ':material' => $material,
                 ':costo' => $costo,
                 ':precio_venta' => $precioVenta,
                 ':stock_actual' => $stockActual,
                 ':stock_minimo' => $stockMinimo,
                 ':imagen' => $rutaImagenDestino
             ]);
+            $idProducto = $pdo->lastInsertId();
+
+            // Subir imágenes adicionales de galería si se adjuntaron
+            if (isset($_FILES['imagenes_galeria']) && is_array($_FILES['imagenes_galeria']['name'])) {
+                $stmtImg = $pdo->prepare("INSERT INTO productos_imagenes (id_producto, ruta_imagen, orden) VALUES (?, ?, ?)");
+                $orden = 1;
+                foreach ($_FILES['imagenes_galeria']['name'] as $k => $nom) {
+                    if ($_FILES['imagenes_galeria']['error'][$k] === UPLOAD_ERR_OK) {
+                        $ext = strtolower(pathinfo($nom, PATHINFO_EXTENSION));
+                        if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'])) {
+                            $nuevoNombre = uniqid('prod_gal_', true) . '.' . $ext;
+                            if (move_uploaded_file($_FILES['imagenes_galeria']['tmp_name'][$k], $carpetaDestino . $nuevoNombre)) {
+                                $stmtImg->execute([$idProducto, 'uploads/productos/' . $nuevoNombre, $orden++]);
+                            }
+                        }
+                    }
+                }
+            }
 
             echo json_encode(['status' => 'success', 'message' => 'Producto registrado correctamente.']);
             break;
 
         case 'obtener':
-            // Obtener el ID por parámetro GET
-            $idProducto = $_GET['id'] ?? 0;
-            
-            // Buscar el producto en la base de datos
-            $sentenciaBuscar = $pdo->prepare("SELECT id, codigo, codigo_barras, nombre, descripcion, id_categoria, costo, precio_venta, stock_actual, stock_minimo, imagen FROM productos WHERE id = :id AND estado = 'Activo'");
-            $sentenciaBuscar->execute([':id' => $idProducto]);
-            $producto = $sentenciaBuscar->fetch(PDO::FETCH_ASSOC);
+            $idProducto = intval($_GET['id'] ?? 0);
+            $stmt = $pdo->prepare("SELECT id, codigo, codigo_barras, nombre, descripcion, id_categoria, COALESCE(material, 'General') as material, costo, precio_venta, stock_actual, stock_minimo, imagen FROM productos WHERE id = :id AND estado = 'Activo'");
+            $stmt->execute([':id' => $idProducto]);
+            $producto = $stmt->fetch(PDO::FETCH_ASSOC);
 
             if ($producto) {
-                echo json_encode(['status' => 'success', 'data' => $producto]);
+                // Obtener imágenes de galería
+                $stmtGal = $pdo->prepare("SELECT id, ruta_imagen FROM productos_imagenes WHERE id_producto = :id ORDER BY orden ASC, id ASC");
+                $stmtGal->execute([':id' => $idProducto]);
+                $producto['imagenes_galeria'] = $stmtGal->fetchAll(PDO::FETCH_ASSOC);
+
+                echo json_encode(['status' => 'success', 'data' => $producto], JSON_UNESCAPED_UNICODE);
             } else {
                 echo json_encode(['status' => 'error', 'message' => 'Producto no encontrado.']);
             }
             break;
 
         case 'editar':
-            // Recibir y sanitizar las entradas para actualización
             $idProducto = intval($_POST['id'] ?? 0);
             $nombre = trim($_POST['nombre'] ?? '');
             $descripcion = trim($_POST['descripcion'] ?? '');
             $idCategoria = intval($_POST['id_categoria'] ?? 0);
+            $material = trim($_POST['material'] ?? 'General');
             $costo = floatval($_POST['costo'] ?? 0);
             $precioVenta = floatval($_POST['precio_venta'] ?? 0);
             $stockActual = intval($_POST['stock_actual'] ?? 0);
             $stockMinimo = intval($_POST['stock_minimo'] ?? 5);
 
-            // Validar campos obligatorios y ID válido
             if (empty($idProducto) || empty($nombre) || empty($idCategoria) || $costo <= 0 || $precioVenta <= 0) {
-                echo json_encode(['status' => 'error', 'message' => 'Datos insuficientes o incorrectos para realizar la actualización.']);
+                echo json_encode(['status' => 'error', 'message' => 'Datos insuficientes para la actualización.']);
                 exit;
             }
 
-            // Consultar el producto actual para conservar o reemplazar la imagen anterior
-            $sentenciaProductoActual = $pdo->prepare("SELECT imagen FROM productos WHERE id = :id");
-            $sentenciaProductoActual->execute([':id' => $idProducto]);
-            $productoActual = $sentenciaProductoActual->fetch(PDO::FETCH_ASSOC);
+            $stmtActual = $pdo->prepare("SELECT imagen FROM productos WHERE id = :id");
+            $stmtActual->execute([':id' => $idProducto]);
+            $productoActual = $stmtActual->fetch(PDO::FETCH_ASSOC);
             $rutaImagenDestino = $productoActual['imagen'] ?? null;
 
-            // Procesar nueva imagen si se seleccionó una
+            $carpetaDestino = '../../uploads/productos/';
+            if (!is_dir($carpetaDestino)) {
+                mkdir($carpetaDestino, 0777, true);
+            }
+
+            // Si subieron nueva imagen principal
             if (isset($_FILES['imagen']) && $_FILES['imagen']['error'] === UPLOAD_ERR_OK) {
-                $archivoNombre = $_FILES['imagen']['name'];
-                $archivoTemporal = $_FILES['imagen']['tmp_name'];
-                $archivoTamano = $_FILES['imagen']['size'];
-                $archivoExtension = strtolower(pathinfo($archivoNombre, PATHINFO_EXTENSION));
-
-                // Validar extensión
-                $extensionesPermitidas = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
-                if (!in_array($archivoExtension, $extensionesPermitidas)) {
-                    echo json_encode(['status' => 'error', 'message' => 'Formato de imagen no permitido (solo JPG, JPEG, PNG, WEBP, GIF).']);
-                    exit;
-                }
-
-                // Validar tamaño
-                $tamanoMaximo = 2 * 1024 * 1024;
-                if ($archivoTamano > $tamanoMaximo) {
-                    echo json_encode(['status' => 'error', 'message' => 'El tamaño de la imagen no debe superar los 2MB.']);
-                    exit;
-                }
-
-                // Carpeta de destino
-                $carpetaDestino = '../../uploads/productos/';
-                $nuevoNombreArchivo = uniqid('prod_', true) . '.' . $archivoExtension;
-                $rutaDestinoFisico = $carpetaDestino . $nuevoNombreArchivo;
-
-                if (!is_dir($carpetaDestino)) {
-                    mkdir($carpetaDestino, 0777, true);
-                }
-
-                if (move_uploaded_file($archivoTemporal, $rutaDestinoFisico)) {
-                    // Borrar físicamente la imagen anterior si existía para optimizar espacio
-                    if (!empty($productoActual['imagen'])) {
-                        $rutaImagenAnteriorFisica = '../../' . $productoActual['imagen'];
-                        if (file_exists($rutaImagenAnteriorFisica)) {
-                            unlink($rutaImagenAnteriorFisica);
+                $ext = strtolower(pathinfo($_FILES['imagen']['name'], PATHINFO_EXTENSION));
+                if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'])) {
+                    $nuevoNombre = uniqid('prod_', true) . '.' . $ext;
+                    if (move_uploaded_file($_FILES['imagen']['tmp_name'], $carpetaDestino . $nuevoNombre)) {
+                        if (!empty($productoActual['imagen']) && file_exists('../../' . $productoActual['imagen'])) {
+                            @unlink('../../' . $productoActual['imagen']);
                         }
+                        $rutaImagenDestino = 'uploads/productos/' . $nuevoNombre;
                     }
-                    // Actualizar con la nueva ruta de imagen
-                    $rutaImagenDestino = 'uploads/productos/' . $nuevoNombreArchivo;
-                } else {
-                    echo json_encode(['status' => 'error', 'message' => 'Error al subir la nueva imagen al servidor.']);
-                    exit;
                 }
             }
 
-            // Actualizar el producto en la base de datos (excluyendo código y código de barras)
-            $sentenciaActualizar = $pdo->prepare("UPDATE productos SET 
+            // Actualizar tabla productos
+            $stmtUpdate = $pdo->prepare("UPDATE productos SET 
                 nombre = :nombre, 
                 descripcion = :descripcion, 
                 id_categoria = :id_categoria, 
+                material = :material,
                 costo = :costo, 
                 precio_venta = :precio_venta, 
                 stock_actual = :stock_actual, 
@@ -217,10 +198,11 @@ try {
                 imagen = :imagen 
                 WHERE id = :id");
 
-            $sentenciaActualizar->execute([
+            $stmtUpdate->execute([
                 ':nombre' => $nombre,
                 ':descripcion' => $descripcion,
                 ':id_categoria' => $idCategoria,
+                ':material' => $material,
                 ':costo' => $costo,
                 ':precio_venta' => $precioVenta,
                 ':stock_actual' => $stockActual,
@@ -229,22 +211,58 @@ try {
                 ':id' => $idProducto
             ]);
 
+            // Subir nuevas imágenes adicionales de galería
+            if (isset($_FILES['imagenes_galeria']) && is_array($_FILES['imagenes_galeria']['name'])) {
+                $stmtImg = $pdo->prepare("INSERT INTO productos_imagenes (id_producto, ruta_imagen, orden) VALUES (?, ?, ?)");
+                $orden = 10;
+                foreach ($_FILES['imagenes_galeria']['name'] as $k => $nom) {
+                    if ($_FILES['imagenes_galeria']['error'][$k] === UPLOAD_ERR_OK) {
+                        $ext = strtolower(pathinfo($nom, PATHINFO_EXTENSION));
+                        if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'])) {
+                            $nuevoNombre = uniqid('prod_gal_', true) . '.' . $ext;
+                            if (move_uploaded_file($_FILES['imagenes_galeria']['tmp_name'][$k], $carpetaDestino . $nuevoNombre)) {
+                                $stmtImg->execute([$idProducto, 'uploads/productos/' . $nuevoNombre, $orden++]);
+                            }
+                        }
+                    }
+                }
+            }
+
             echo json_encode(['status' => 'success', 'message' => 'Producto actualizado correctamente.']);
             break;
 
-        case 'eliminar':
-            // Recibir ID por parámetro POST
-            $idProducto = $_POST['id'] ?? 0;
-
-            if (empty($idProducto)) {
-                echo json_encode(['status' => 'error', 'message' => 'ID de producto no válido.']);
+        case 'eliminar_imagen_galeria':
+            $idImagen = intval($_POST['id_imagen'] ?? 0);
+            if ($idImagen <= 0) {
+                echo json_encode(['status' => 'error', 'message' => 'ID de imagen inválido.']);
                 exit;
             }
 
-            // Aplicar borrado lógico cambiando el estado del producto a 'Inactivo'
-            // Nota: Conforme a las reglas de base de datos, nunca eliminamos registros físicamente.
-            $sentenciaEliminar = $pdo->prepare("UPDATE productos SET estado = 'Inactivo' WHERE id = :id");
-            $sentenciaEliminar->execute([':id' => $idProducto]);
+            $stmtBuscar = $pdo->prepare("SELECT ruta_imagen FROM productos_imagenes WHERE id = ?");
+            $stmtBuscar->execute([$idImagen]);
+            $img = $stmtBuscar->fetch(PDO::FETCH_ASSOC);
+
+            if ($img) {
+                if (!empty($img['ruta_imagen']) && file_exists('../../' . $img['ruta_imagen'])) {
+                    @unlink('../../' . $img['ruta_imagen']);
+                }
+                $stmtDel = $pdo->prepare("DELETE FROM productos_imagenes WHERE id = ?");
+                $stmtDel->execute([$idImagen]);
+                echo json_encode(['status' => 'success', 'message' => 'Imagen eliminada de la galería.']);
+            } else {
+                echo json_encode(['status' => 'error', 'message' => 'Imagen no encontrada.']);
+            }
+            break;
+
+        case 'eliminar':
+            $idProducto = intval($_POST['id'] ?? 0);
+            if ($idProducto <= 0) {
+                echo json_encode(['status' => 'error', 'message' => 'ID de producto inválido.']);
+                exit;
+            }
+
+            $stmtEliminar = $pdo->prepare("UPDATE productos SET estado = 'Inactivo' WHERE id = :id");
+            $stmtEliminar->execute([':id' => $idProducto]);
 
             echo json_encode(['status' => 'success', 'message' => 'Producto eliminado correctamente del sistema.']);
             break;
@@ -253,8 +271,7 @@ try {
             echo json_encode(['status' => 'error', 'message' => 'Acción no permitida o no definida.']);
             break;
     }
-} catch (PDOException $excepcion) {
-    // Captura de errores de la base de datos
-    echo json_encode(['status' => 'error', 'message' => 'Error en la base de datos: ' . $excepcion->getMessage()]);
+} catch (PDOException $ex) {
+    echo json_encode(['status' => 'error', 'message' => 'Error en base de datos: ' . $ex->getMessage()]);
 }
 ?>

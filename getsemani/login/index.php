@@ -99,5 +99,8 @@ if (isset($_SESSION['id_administrador'])) {
     <?php unset($_SESSION['error_login']); // Limpiamos el error después de mostrarlo ?>
 <?php endif; ?>
 
+<!-- Botpress Webchat Flotante (Lily - Asistente POS Getsemaní) -->
+<script src="https://cdn.botpress.cloud/webchat/v3.7/inject.js"></script>
+<script src="https://files.bpcontent.cloud/2026/08/12/01/20260812011240-H8H750U4.js" defer></script>
 </body>
 </html>

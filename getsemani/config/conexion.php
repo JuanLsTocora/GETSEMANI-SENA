@@ -2,9 +2,9 @@
 // /config/conexion.php
 
 $host = 'localhost';
-$dbname = 'anueblly_getsemani_pos';
-$usuario_db = 'anueblly_rubentecnico';
-$password_db = '20251111SupeiorTecnicoSena:+';
+$dbname = 'getsemani_pos';
+$usuario_db = 'root';
+$password_db = '';
 
 try {
     $pdo = new PDO("mysql:host=$host;dbname=$dbname;charset=utf8mb4", $usuario_db, $password_db);
@@ -18,4 +18,3 @@ try {
     ], JSON_UNESCAPED_UNICODE);
     exit();
 }
-?>

@@ -10,6 +10,14 @@ if (!isset($_SESSION['id_administrador'])) {
 
 require_once '../../config/conexion.php';
 
+// Auto-migración de columnas si no existen
+try {
+    $pdo->exec("ALTER TABLE banners_inicio ADD COLUMN mostrar_desvanecido TINYINT(1) DEFAULT 0");
+} catch (Exception $e) {}
+try {
+    $pdo->exec("ALTER TABLE banners_inicio ADD COLUMN mostrar_boton TINYINT(1) DEFAULT 1");
+} catch (Exception $e) {}
+
 $accion = $_REQUEST['accion'] ?? '';
 
 try {
@@ -17,7 +25,7 @@ try {
         case 'listar':
             $stmt = $pdo->query("SELECT * FROM banners_inicio ORDER BY orden ASC, id DESC");
             $banners = $stmt->fetchAll(PDO::FETCH_ASSOC);
-            echo json_encode(['data' => $banners]);
+            echo json_encode(['data' => $banners], JSON_UNESCAPED_UNICODE);
             break;
 
         case 'obtener':
@@ -27,7 +35,7 @@ try {
             $banner = $stmt->fetch(PDO::FETCH_ASSOC);
 
             if ($banner) {
-                echo json_encode(['status' => 'success', 'data' => $banner]);
+                echo json_encode(['status' => 'success', 'data' => $banner], JSON_UNESCAPED_UNICODE);
             } else {
                 echo json_encode(['status' => 'error', 'message' => 'Banner no encontrado.']);
             }
@@ -38,11 +46,8 @@ try {
             $descripcion = trim($_POST['descripcion'] ?? '');
             $orden = (int)($_POST['orden'] ?? 1);
             $activo = (int)($_POST['activo'] ?? 1);
-
-            if (empty($titulo)) {
-                echo json_encode(['status' => 'error', 'message' => 'El título es obligatorio.']);
-                exit();
-            }
+            $mostrar_desvanecido = (int)($_POST['mostrar_desvanecido'] ?? 0);
+            $mostrar_boton = (int)($_POST['mostrar_boton'] ?? 1);
 
             // Subir imagen
             $ruta_imagen = '';
@@ -74,10 +79,10 @@ try {
                 exit();
             }
 
-            $stmt = $pdo->prepare("INSERT INTO banners_inicio (ruta_imagen, titulo, descripcion, orden, activo) VALUES (?, ?, ?, ?, ?)");
-            $stmt->execute([$ruta_imagen, $titulo, $descripcion, $orden, $activo]);
+            $stmt = $pdo->prepare("INSERT INTO banners_inicio (ruta_imagen, titulo, descripcion, orden, activo, mostrar_desvanecido, mostrar_boton) VALUES (?, ?, ?, ?, ?, ?, ?)");
+            $stmt->execute([$ruta_imagen, $titulo, $descripcion, $orden, $activo, $mostrar_desvanecido, $mostrar_boton]);
 
-            echo json_encode(['status' => 'success', 'message' => 'Banner creado exitosamente.']);
+            echo json_encode(['status' => 'success', 'message' => 'Banner guardado exitosamente.']);
             break;
 
         case 'editar':
@@ -86,15 +91,17 @@ try {
             $descripcion = trim($_POST['descripcion'] ?? '');
             $orden = (int)($_POST['orden'] ?? 1);
             $activo = (int)($_POST['activo'] ?? 1);
+            $mostrar_desvanecido = (int)($_POST['mostrar_desvanecido'] ?? 0);
+            $mostrar_boton = (int)($_POST['mostrar_boton'] ?? 1);
 
-            if (empty($titulo) || $id <= 0) {
-                echo json_encode(['status' => 'error', 'message' => 'Datos inválidos.']);
+            if ($id <= 0) {
+                echo json_encode(['status' => 'error', 'message' => 'ID de banner inválido.']);
                 exit();
             }
 
             // Comprobar si subieron nueva imagen
             $sqlExtra = "";
-            $params = [$titulo, $descripcion, $orden, $activo];
+            $params = [$titulo, $descripcion, $orden, $activo, $mostrar_desvanecido, $mostrar_boton];
 
             if (isset($_FILES['imagen']) && $_FILES['imagen']['error'] === UPLOAD_ERR_OK) {
                 $dirDestino = '../../uploads/banners/';
@@ -121,7 +128,7 @@ try {
             }
 
             $params[] = $id;
-            $stmt = $pdo->prepare("UPDATE banners_inicio SET titulo = ?, descripcion = ?, orden = ?, activo = ? $sqlExtra WHERE id = ?");
+            $stmt = $pdo->prepare("UPDATE banners_inicio SET titulo = ?, descripcion = ?, orden = ?, activo = ?, mostrar_desvanecido = ?, mostrar_boton = ? $sqlExtra WHERE id = ?");
             $stmt->execute($params);
 
             echo json_encode(['status' => 'success', 'message' => 'Banner actualizado exitosamente.']);
@@ -134,7 +141,6 @@ try {
                 exit();
             }
 
-            // Borrar archivo físico
             $stmtAnt = $pdo->prepare("SELECT ruta_imagen FROM banners_inicio WHERE id = ?");
             $stmtAnt->execute([$id]);
             $ant = $stmtAnt->fetch();

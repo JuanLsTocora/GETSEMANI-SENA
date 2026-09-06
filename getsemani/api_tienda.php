@@ -52,12 +52,13 @@ try {
                     $banners[] = [
                         'id' => (string)$row['id'],
                         'image' => obtenerUrlImagen($row['ruta_imagen']),
-                        'title' => $row['titulo'],
-                        'description' => $row['descripcion']
+                        'title' => $row['titulo'] ?? '',
+                        'description' => $row['descripcion'] ?? '',
+                        'show_overlay' => isset($row['mostrar_desvanecido']) ? (bool)(int)$row['mostrar_desvanecido'] : false,
+                        'show_button' => isset($row['mostrar_boton']) ? (bool)(int)$row['mostrar_boton'] : true
                     ];
                 }
             } catch (Throwable $t) {
-                // Si la tabla no existe aún, devuelve array vacío en vez de error
                 $banners = [];
             }
             
@@ -80,10 +81,11 @@ try {
                 $orderBy = "ORDER BY p.id DESC";
             }
             
-            // Intento con consulta avanzada
             try {
                 $query = "
-                    SELECT p.id, p.nombre, p.precio_venta, p.descripcion, p.imagen, p.stock_actual, c.nombre AS categoria $selectExtra
+                    SELECT p.id, p.nombre, p.precio_venta, p.descripcion, p.imagen, p.stock_actual, 
+                           COALESCE(p.material, 'General') AS material,
+                           c.nombre AS categoria $selectExtra
                     FROM productos p
                     LEFT JOIN categorias c ON p.id_categoria = c.id
                     WHERE p.estado = 'Activo' AND p.stock_actual > 0
@@ -92,9 +94,10 @@ try {
                 $stmt = $pdo->query($query);
                 $resultados = $stmt->fetchAll(PDO::FETCH_ASSOC);
             } catch (Throwable $e1) {
-                // Fallback: consulta simple si no existe ventas_detalle
                 $querySimple = "
-                    SELECT p.id, p.nombre, p.precio_venta, p.descripcion, p.imagen, p.stock_actual, c.nombre AS categoria
+                    SELECT p.id, p.nombre, p.precio_venta, p.descripcion, p.imagen, p.stock_actual, 
+                           COALESCE(p.material, 'General') AS material,
+                           c.nombre AS categoria
                     FROM productos p
                     LEFT JOIN categorias c ON p.id_categoria = c.id
                     WHERE p.estado = 'Activo' AND p.stock_actual > 0
@@ -103,10 +106,34 @@ try {
                 $stmt = $pdo->query($querySimple);
                 $resultados = $stmt->fetchAll(PDO::FETCH_ASSOC);
             }
+
+            // Consultar imágenes adicionales de la tabla productos_imagenes
+            $galeriaMap = [];
+            try {
+                $stmtGal = $pdo->query("SELECT id_producto, ruta_imagen FROM productos_imagenes ORDER BY orden ASC, id ASC");
+                while ($gRow = $stmtGal->fetch(PDO::FETCH_ASSOC)) {
+                    $galeriaMap[$gRow['id_producto']][] = obtenerUrlImagen($gRow['ruta_imagen']);
+                }
+            } catch (Throwable $tGal) {}
             
             $productos = [];
             foreach ($resultados as $row) {
                 $catSlug = strtolower(str_replace([' ', 'á', 'é', 'í', 'ó', 'ú', 'ñ'], ['_', 'a', 'e', 'i', 'o', 'u', 'n'], $row['categoria'] ?? 'general'));
+                
+                $imgPrincipal = obtenerUrlImagen($row['imagen']);
+                $todasLasImagenes = [];
+                if (!empty($imgPrincipal)) {
+                    $todasLasImagenes[] = $imgPrincipal;
+                }
+                if (!empty($galeriaMap[$row['id']])) {
+                    foreach ($galeriaMap[$row['id']] as $imgExtra) {
+                        if (!in_array($imgExtra, $todasLasImagenes)) {
+                            $todasLasImagenes[] = $imgExtra;
+                        }
+                    }
+                }
+
+                $mat = !empty($row['material']) ? trim($row['material']) : 'General';
                 
                 $productos[] = [
                     'id' => (string)$row['id'],
@@ -114,8 +141,9 @@ try {
                     'price' => (float)$row['precio_venta'],
                     'category' => $catSlug,
                     'categoryName' => $row['categoria'] ?? 'General',
-                    'material' => 'Catálogo General',
-                    'image' => obtenerUrlImagen($row['imagen']),
+                    'material' => $mat,
+                    'image' => $imgPrincipal,
+                    'images' => $todasLasImagenes,
                     'shortDescription' => mb_substr($row['descripcion'] ?? '', 0, 80) . '...',
                     'description' => $row['descripcion'] ?? '',
                     'stock' => (int)$row['stock_actual']

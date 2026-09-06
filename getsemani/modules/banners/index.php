@@ -9,7 +9,7 @@ require_once '../../includes/navbar.php';
 <div class="row mb-4 align-items-center">
     <div class="col-md-6">
         <h2 class="fw-bold mb-0 text-dark"><i class="fa-solid fa-images text-dorado me-2"></i> Gestión de Banners</h2>
-        <p class="text-muted mb-0">Administra las imagenes y textos del carrusel principal de la tienda web.</p>
+        <p class="text-muted mb-0">Administra las imágenes, ofertas y textos del carrusel principal de la tienda web.</p>
     </div>
     <div class="col-md-6 text-md-end mt-3 mt-md-0">
         <button class="btn bg-dorado fw-bold text-white px-4" data-bs-toggle="modal" data-bs-target="#modalBanner" onclick="prepararFormulario('crear')">
@@ -25,12 +25,13 @@ require_once '../../includes/navbar.php';
             <table id="tablaBanners" class="table table-striped table-hover w-100 align-middle">
                 <thead class="table-dark">
                     <tr>
-                        <th width="10%">Orden</th>
-                        <th width="20%">Imagen</th>
-                        <th width="25%">Título</th>
-                        <th width="30%">Descripción</th>
-                        <th width="10%">Estado</th>
-                        <th width="15%" class="text-center">Acciones</th>
+                        <th width="8%">Orden</th>
+                        <th width="18%">Imagen</th>
+                        <th width="22%">Título</th>
+                        <th width="22%">Descripción</th>
+                        <th width="15%">Desvanecido</th>
+                        <th width="8%">Estado</th>
+                        <th width="7%" class="text-center">Acciones</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -56,8 +57,8 @@ require_once '../../includes/navbar.php';
 
                     <div class="row">
                         <div class="col-md-8 mb-3">
-                            <label for="titulo" class="form-label fw-bold">Título Principal <span class="text-danger">*</span></label>
-                            <input type="text" class="form-control" id="titulo" name="titulo" required placeholder="Ej. Fe, Devoción y Espiritualidad">
+                            <label for="titulo" class="form-label fw-bold">Título Principal <span class="text-muted fw-normal">(Opcional)</span></label>
+                            <input type="text" class="form-control" id="titulo" name="titulo" placeholder="Dejar vacío si la imagen ya contiene textos u ofertas">
                         </div>
                         <div class="col-md-4 mb-3">
                             <label for="orden" class="form-label fw-bold">Orden de Aparición</label>
@@ -66,22 +67,43 @@ require_once '../../includes/navbar.php';
                     </div>
 
                     <div class="mb-3">
-                        <label for="descripcion" class="form-label fw-bold">Texto Descriptivo</label>
-                        <textarea class="form-control" id="descripcion" name="descripcion" rows="3" placeholder="Descripción breve que acompaña al título en el banner..."></textarea>
+                        <label for="descripcion" class="form-label fw-bold">Texto Descriptivo <span class="text-muted fw-normal">(Opcional)</span></label>
+                        <textarea class="form-control" id="descripcion" name="descripcion" rows="2" placeholder="Detalles u ofertas secundarias (opcional)..."></textarea>
                     </div>
 
-                    <div class="mb-3">
-                        <label for="activo" class="form-label fw-bold">Estado</label>
-                        <select class="form-select" id="activo" name="activo">
-                            <option value="1">Activo (Visible en tienda)</option>
-                            <option value="0">Inactivo (Oculto)</option>
-                        </select>
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label for="mostrar_desvanecido" class="form-label fw-bold">Efecto Desvanecido / Sombra</label>
+                            <select class="form-select" id="mostrar_desvanecido" name="mostrar_desvanecido">
+                                <option value="0" selected>Sin desvanecido (Imagen 100% clara y nítida)</option>
+                                <option value="1">Con desvanecido (Oscurecer para resaltar textos)</option>
+                            </select>
+                            <small class="text-muted">Recomendado "Sin desvanecido" para banners diseñados con texto.</small>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label for="mostrar_boton" class="form-label fw-bold">Botón "Ver Catálogo"</label>
+                            <select class="form-select" id="mostrar_boton" name="mostrar_boton">
+                                <option value="1" selected>Mostrar botón "Ver Catálogo" abajo en el medio</option>
+                                <option value="0">Ocultar botón</option>
+                            </select>
+                        </div>
                     </div>
 
+                    <div class="row">
+                        <div class="col-md-12 mb-3">
+                            <label for="activo" class="form-label fw-bold">Estado del Banner</label>
+                            <select class="form-select" id="activo" name="activo">
+                                <option value="1" selected>Activo (Visible en la tienda)</option>
+                                <option value="0">Inactivo (Oculto)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Subida de imagen -->
                     <div class="mb-3">
                         <label for="imagen" class="form-label fw-bold">Imagen del Banner <span id="reqImagen" class="text-danger">*</span></label>
                         <input type="file" class="form-control" id="imagen" name="imagen" accept="image/*">
-                        <small class="text-muted">Recomendado: Imágenes de alta resolución (1920x1080 aprox).</small>
+                        <small class="text-muted">Recomendado: Imágenes horizontales de alta resolución (1920x1080 aprox).</small>
                     </div>
 
                     <!-- Vista previa de imagen -->
@@ -121,12 +143,25 @@ $(document).ready(function() {
                     return '<span class="text-muted">Sin imagen</span>';
                 }
             },
-            { "data": "titulo" },
+            { 
+                "data": "titulo",
+                "render": function(data) {
+                    return data ? data : '<i class="text-muted">Sin título</i>';
+                }
+            },
             { 
                 "data": "descripcion", 
                 "render": function(data) {
                     if(!data) return '<i class="text-muted">Sin descripción</i>';
-                    return data.length > 60 ? data.substring(0, 60) + '...' : data;
+                    return data.length > 50 ? data.substring(0, 50) + '...' : data;
+                }
+            },
+            {
+                "data": "mostrar_desvanecido",
+                "render": function(data) {
+                    return parseInt(data) === 1 
+                        ? '<span class="badge bg-dark">Con desvanecido</span>' 
+                        : '<span class="badge bg-info text-dark">Sin desvanecido</span>';
                 }
             },
             {
@@ -221,6 +256,9 @@ function limpiarVistaPrevia() {
 function prepararFormulario(tipo) {
     $('#formBanner')[0].reset();
     limpiarVistaPrevia();
+    $('#mostrar_desvanecido').val('0');
+    $('#mostrar_boton').val('1');
+    $('#activo').val('1');
     if (tipo === 'crear') {
         $('#txtTituloModal').text('Nuevo');
         $('#accion_form').val('guardar');
@@ -246,10 +284,12 @@ function cargarBanner(id) {
             if (resp.status === 'success') {
                 const b = resp.data;
                 $('#id_banner').val(b.id);
-                $('#titulo').val(b.titulo);
-                $('#descripcion').val(b.descripcion);
+                $('#titulo').val(b.titulo || '');
+                $('#descripcion').val(b.descripcion || '');
                 $('#orden').val(b.orden);
                 $('#activo').val(b.activo);
+                $('#mostrar_desvanecido').val(b.mostrar_desvanecido !== undefined ? b.mostrar_desvanecido : '0');
+                $('#mostrar_boton').val(b.mostrar_boton !== undefined ? b.mostrar_boton : '1');
 
                 if (b.ruta_imagen) {
                     $('#vistaPreviaImagen').attr('src', '../../' + b.ruta_imagen);

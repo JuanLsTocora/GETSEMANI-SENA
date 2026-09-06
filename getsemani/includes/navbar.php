@@ -1,5 +1,22 @@
 <?php
 // /includes/navbar.php
+
+// Determinar la URL directa a la Tienda Web (Página Principal)
+$host = $_SERVER['HTTP_HOST'] ?? '';
+$is_local = ($host === 'localhost' || strpos($host, '127.0.0.1') !== false);
+
+if ($is_local) {
+    $url_tienda_web = 'http://localhost:8080/prueba_getsemani/';
+} else {
+    // En producción (ej: tecnicosuperiorneiva.com.co/prueba_getsemani/)
+    $uri = $_SERVER['REQUEST_URI'] ?? '';
+    if (preg_match('#^(.*?)/pos/#i', $uri, $matches)) {
+        $base = $matches[1];
+        $url_tienda_web = ($base === '' ? '/' : $base . '/');
+    } else {
+        $url_tienda_web = '/prueba_getsemani/';
+    }
+}
 ?>
 <div id="content">
     <nav class="navbar navbar-expand-lg navbar-custom py-3 px-4">
@@ -11,9 +28,9 @@
             <div class="ms-auto d-flex align-items-center">
                 <span class="me-3 fw-bold text-dark">
                     <i class="fa-solid fa-user-circle me-1 text-dorado"></i> 
-                    <?php echo isset($_SESSION['nombre_admin']) ? $_SESSION['nombre_admin'] : 'Administrador'; ?>
+                    <?php echo isset($_SESSION['nombre_admin']) ? htmlspecialchars($_SESSION['nombre_admin']) : 'Administrador'; ?>
                 </span>
-                <a href="../../" class="btn btn-outline-dark btn-sm me-2" title="Ir a la Tienda Web">
+                <a href="<?php echo htmlspecialchars($url_tienda_web); ?>" class="btn btn-outline-dark btn-sm me-2" title="Ir a la Tienda Web">
                     <i class="fa-solid fa-store me-1 text-dorado"></i> Tienda Web
                 </a>
                 <a href="../../logout/index.php" class="btn btn-dark btn-sm" title="Cerrar Sesión">

@@ -19,7 +19,22 @@ if (isset($_SESSION['id_administrador'])) {
 session_unset();
 session_destroy();
 
-// Redirigir a la tienda web
-header("Location: ../../");
+// Redirigir directamente a la página principal de la tienda web
+$host = $_SERVER['HTTP_HOST'] ?? '';
+$is_local = ($host === 'localhost' || strpos($host, '127.0.0.1') !== false);
+
+if ($is_local) {
+    $url_tienda_web = 'http://localhost:8080/prueba_getsemani/';
+} else {
+    $uri = $_SERVER['REQUEST_URI'] ?? '';
+    if (preg_match('#^(.*?)/pos/#i', $uri, $matches)) {
+        $base = $matches[1];
+        $url_tienda_web = ($base === '' ? '/' : $base . '/');
+    } else {
+        $url_tienda_web = '/prueba_getsemani/';
+    }
+}
+
+header("Location: " . $url_tienda_web);
 exit();
 ?>
