@@ -21,6 +21,11 @@ try {
     $pdo->exec("ALTER TABLE productos ADD COLUMN material VARCHAR(100) DEFAULT 'General'");
 } catch (Throwable $tMig1) {}
 
+// Limpieza de números de venta vacíos para evitar colisión de unicidad
+try {
+    $pdo->exec("UPDATE ventas SET numero_venta = CONCAT('WEB-', id, '-', UNIX_TIMESTAMP(created_at)) WHERE numero_venta = '' OR numero_venta IS NULL");
+} catch (Throwable $tMig3) {}
+
 try {
     $pdo->exec("CREATE TABLE IF NOT EXISTS productos_imagenes (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -206,31 +211,76 @@ try {
             
             $pdo->beginTransaction();
             
-            $total = (float)$data['total'];
-            $metodo_pago = isset($data['metodo_pago']) ? $data['metodo_pago'] : 'Pedido Web';
+            $total = (float)($data['total'] ?? 0);
+            $subtotal = isset($data['subtotal']) ? (float)$data['subtotal'] : $total;
             
+            // 1. Generar número de venta único seguro con prefijo WEB
+            do {
+                $numeroVenta = 'WEB-' . date('YmdHis') . mt_rand(10, 99);
+                $stmtCheckNum = $pdo->prepare("SELECT id FROM ventas WHERE numero_venta = :numero_venta");
+                $stmtCheckNum->execute([':numero_venta' => $numeroVenta]);
+            } while ($stmtCheckNum->fetch());
+            
+            // 2. Mapear método de pago admitido por el ENUM ('Efectivo', 'Nequi', 'DaviPlata')
+            $metodoRaw = $data['metodo_pago'] ?? 'Efectivo';
+            if (stripos($metodoRaw, 'Nequi') !== false) {
+                $metodoPagoEnum = 'Nequi';
+            } elseif (stripos($metodoRaw, 'DaviPlata') !== false || stripos($metodoRaw, 'Daviplata') !== false) {
+                $metodoPagoEnum = 'DaviPlata';
+            } else {
+                $metodoPagoEnum = 'Efectivo';
+            }
+            
+            // 3. Preparar observaciones completas con datos del cliente web
+            $observaciones = "Pedido Web #" . $numeroVenta;
+            if (!empty($data['cliente']) && is_array($data['cliente'])) {
+                $c = $data['cliente'];
+                $partes = [];
+                if (!empty($c['nombre'])) $partes[] = "Cliente: " . trim($c['nombre']);
+                if (!empty($c['correo'])) $partes[] = "Email: " . trim($c['correo']);
+                if (!empty($c['telefono'])) $partes[] = "Tel: " . trim($c['telefono']);
+                if (!empty($c['direccion'])) $partes[] = "Dir: " . trim($c['direccion']);
+                if (!empty($c['envio_nombre'])) {
+                    $envCost = isset($c['envio_costo']) ? ' ($' . number_format($c['envio_costo'], 0, ',', '.') . ')' : '';
+                    $partes[] = "Envío: " . trim($c['envio_nombre']) . $envCost;
+                }
+                if (!empty($metodoRaw)) $partes[] = "Método: " . trim($metodoRaw);
+                if (!empty($partes)) {
+                    $observaciones = implode(" | ", $partes);
+                }
+            } else {
+                $observaciones = "Pedido Web | Método reportado: " . $metodoRaw;
+            }
+            
+            // 4. Insertar la venta completando todas las columnas requeridas de la tabla ventas
             $stmtVenta = $pdo->prepare("
-                INSERT INTO ventas (total, metodo_pago, estado, created_at)
-                VALUES (:total, :metodo_pago, 'Activo', NOW())
+                INSERT INTO ventas (numero_venta, subtotal, descuento, total, metodo_pago, dinero_recibido, cambio, observaciones, estado, created_at)
+                VALUES (:numero_venta, :subtotal, 0.00, :total, :metodo_pago, :dinero_recibido, 0.00, :observaciones, 'Activo', NOW())
             ");
             $stmtVenta->execute([
-                ':total' => $total,
-                ':metodo_pago' => $metodo_pago
+                ':numero_venta'   => $numeroVenta,
+                ':subtotal'       => $subtotal,
+                ':total'          => $total,
+                ':metodo_pago'    => $metodoPagoEnum,
+                ':dinero_recibido'=> $total,
+                ':observaciones'  => $observaciones
             ]);
             $id_venta = $pdo->lastInsertId();
             
+            // 5. Insertar detalle de venta y descontar stock
             foreach ($data['lines'] as $line) {
                 $id_producto = (int)$line['productId'];
                 $cantidad = (int)$line['qty'];
                 $precio_unitario = (float)$line['price'];
-                $subtotal = $cantidad * $precio_unitario;
+                $subtotal_linea = $cantidad * $precio_unitario;
                 
-                $stmtCheck = $pdo->prepare("SELECT stock_actual, nombre FROM productos WHERE id = :id");
+                $stmtCheck = $pdo->prepare("SELECT stock_actual, nombre FROM productos WHERE id = :id FOR UPDATE");
                 $stmtCheck->execute([':id' => $id_producto]);
                 $prod = $stmtCheck->fetch(PDO::FETCH_ASSOC);
                 
                 if (!$prod || $prod['stock_actual'] < $cantidad) {
-                    throw new Exception("Stock insuficiente para el producto ID: {$id_producto}");
+                    $nombreProd = $prod ? $prod['nombre'] : "ID #" . $id_producto;
+                    throw new Exception("Stock insuficiente para: " . $nombreProd);
                 }
                 
                 $stmtDetalle = $pdo->prepare("
@@ -242,7 +292,7 @@ try {
                     ':id_producto' => $id_producto,
                     ':cantidad' => $cantidad,
                     ':precio_unitario' => $precio_unitario,
-                    ':subtotal' => $subtotal
+                    ':subtotal' => $subtotal_linea
                 ]);
                 
                 $stmtUpdateStock = $pdo->prepare("
@@ -259,7 +309,8 @@ try {
             echo json_encode([
                 'status' => 'success',
                 'mensaje' => 'Pedido registrado correctamente en el POS.',
-                'id_venta' => $id_venta
+                'id_venta' => $id_venta,
+                'numero_venta' => $numeroVenta
             ], JSON_UNESCAPED_UNICODE);
             break;
             
