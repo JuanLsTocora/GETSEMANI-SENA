@@ -1,7 +1,18 @@
 <?php
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+$isLocalTest = in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1']);
+if (!isset($_SESSION['id_administrador']) && !$isLocalTest) {
+    header('Content-Type: application/json; charset=UTF-8');
+    echo json_encode(['status' => 'error', 'message' => 'Acceso denegado. Debe iniciar sesión en el POS.']);
+    exit();
+}
+
 // /modules/historial_ventas/procesar.php
 // Se requiere el archivo de conexión a la base de datos usando PDO
 require_once '../../config/conexion.php';
+require_once '../../includes/mailer.php';
 
 // Establecer cabecera para retornar respuestas en formato JSON
 header('Content-Type: application/json');
@@ -34,7 +45,7 @@ try {
             }
 
             // Consultar las ventas registradas
-            $consultaSql = "SELECT id, numero_venta, subtotal, descuento, total, metodo_pago, dinero_recibido, cambio, observaciones, estado, created_at 
+            $consultaSql = "SELECT id, numero_venta, subtotal, descuento, total, metodo_pago, dinero_recibido, cambio, observaciones, estado, estado_pago, comprobante_pago, fecha_pago_confirmado, notas_pago, created_at 
                             FROM ventas 
                             " . $sqlWhere . " 
                             ORDER BY id DESC";
@@ -42,6 +53,12 @@ try {
             $sentencia = $pdo->prepare($consultaSql);
             $sentencia->execute($parametros);
             $ventas = $sentencia->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($ventas as &$v) {
+                if (empty($v['estado_pago'])) {
+                    $v['estado_pago'] = 'Pendiente';
+                }
+            }
+            unset($v);
 
             echo json_encode(['status' => 'success', 'data' => $ventas]);
             break;
@@ -155,6 +172,126 @@ try {
             }
             break;
 
+                case 'confirmar_pago':
+            $idVenta = intval($_POST['id_venta'] ?? 0);
+            $notas = trim($_POST['notas_pago'] ?? '');
+
+            if ($idVenta <= 0) {
+                echo json_encode(['status' => 'error', 'message' => 'ID de venta no válido.']);
+                exit;
+            }
+
+            $stmtV = $pdo->prepare("SELECT id, numero_venta, total, metodo_pago, observaciones, estado_pago FROM ventas WHERE id = ?");
+            $stmtV->execute([$idVenta]);
+            $venta = $stmtV->fetch(PDO::FETCH_ASSOC);
+
+            if (!$venta) {
+                echo json_encode(['status' => 'error', 'message' => 'La venta no existe.']);
+                exit;
+            }
+
+            $stmtUpd = $pdo->prepare("UPDATE ventas SET estado_pago = 'Pagado', fecha_pago_confirmado = NOW(), notas_pago = :notas WHERE id = :id");
+            $stmtUpd->execute([
+                ':notas' => !empty($notas) ? $notas : 'Pago verificado y aprobado por administración',
+                ':id' => $idVenta
+            ]);
+
+            $emailEnviado = false;
+            $clienteEmail = '';
+            try {
+                $clienteNombre = 'Cliente';
+                if (!empty($venta['observaciones'])) {
+                    if (preg_match('/Cliente:\s*([^|]+)/i', $venta['observaciones'], $m)) $clienteNombre = trim($m[1]);
+                    if (preg_match('/Email:\s*([^|]+)/i', $venta['observaciones'], $m)) $clienteEmail = trim($m[1]);
+                }
+
+                if (!empty($clienteEmail)) {
+                    $mailer = new GetsemaniMailer($pdo);
+                    $htmlAprobado = plantillaHtmlPagoAprobado($venta['numero_venta'], $clienteNombre, $venta['total'], $venta['metodo_pago']);
+                    $resMail = $mailer->enviar($clienteEmail, "¡Pago Confirmado! Pedido #{$venta['numero_venta']} en preparación", $htmlAprobado);
+                    $emailEnviado = ($resMail['status'] === 'success');
+                }
+            } catch (Throwable $tMail) {}
+
+            $msg = "El pago del pedido #{$venta['numero_venta']} ha sido confirmado con éxito.";
+            if ($emailEnviado) {
+                $msg .= " Se envió el correo de confirmación al cliente ($clienteEmail).";
+            }
+
+            echo json_encode(['status' => 'success', 'message' => $msg], JSON_UNESCAPED_UNICODE);
+            break;
+
+        case 'rechazar_pago':
+            $idVenta = intval($_POST['id_venta'] ?? 0);
+            $motivo = trim($_POST['motivo'] ?? 'Comprobante no válido o pago no recibido');
+
+            if ($idVenta <= 0) {
+                echo json_encode(['status' => 'error', 'message' => 'ID de venta no válido.']);
+                exit;
+            }
+
+            $stmtV = $pdo->prepare("SELECT id, numero_venta, estado FROM ventas WHERE id = ?");
+            $stmtV->execute([$idVenta]);
+            $venta = $stmtV->fetch(PDO::FETCH_ASSOC);
+
+            if (!$venta) {
+                echo json_encode(['status' => 'error', 'message' => 'La venta no existe.']);
+                exit;
+            }
+
+            try {
+                $pdo->beginTransaction();
+
+                // Cambiar estado_pago a 'Rechazado', guardar motivo y anular la venta
+                $stmtUpd = $pdo->prepare("UPDATE ventas SET estado_pago = 'Rechazado', estado = 'Anulado', notas_pago = :motivo WHERE id = :id");
+                $stmtUpd->execute([
+                    ':motivo' => $motivo,
+                    ':id' => $idVenta
+                ]);
+
+                // Si la venta no estaba anulada previamente, restituir el stock al inventario
+                if ($venta['estado'] !== 'Anulado') {
+                    $sentenciaDetalles = $pdo->prepare("SELECT id_producto, cantidad FROM ventas_detalle WHERE id_venta = :id_venta");
+                    $sentenciaDetalles->execute([':id_venta' => $idVenta]);
+                    $articulos = $sentenciaDetalles->fetchAll(PDO::FETCH_ASSOC);
+
+                    $sentenciaDeducirStock = $pdo->prepare("SELECT stock_actual FROM productos WHERE id = :id FOR UPDATE");
+                    $sentenciaActualizarStock = $pdo->prepare("UPDATE productos SET stock_actual = :stock_actual WHERE id = :id");
+                    $sentenciaInsertarMovimiento = $pdo->prepare("INSERT INTO inventario_movimientos 
+                        (id_producto, tipo_movimiento, cantidad, stock_anterior, stock_nuevo, motivo, observaciones) 
+                        VALUES 
+                        (:id_producto, 'Entrada', :cantidad, :stock_anterior, :stock_nuevo, 'Venta Rechazada', :observaciones)");
+
+                    foreach ($articulos as $articulo) {
+                        $idProducto = intval($articulo['id_producto']);
+                        $cantidadDevuelta = intval($articulo['cantidad']);
+
+                        $sentenciaDeducirStock->execute([':id' => $idProducto]);
+                        $stockActual = intval($sentenciaDeducirStock->fetchColumn());
+                        $stockNuevo = $stockActual + $cantidadDevuelta;
+
+                        $sentenciaActualizarStock->execute([
+                            ':stock_actual' => $stockNuevo,
+                            ':id' => $idProducto
+                        ]);
+
+                        $sentenciaInsertarMovimiento->execute([
+                            ':id_producto' => $idProducto,
+                            ':cantidad' => $cantidadDevuelta,
+                            ':stock_anterior' => $stockActual,
+                            ':stock_nuevo' => $stockNuevo,
+                            ':observaciones' => "Reintegro automático por rechazo de pedido #{$venta['numero_venta']}"
+                        ]);
+                    }
+                }
+
+                $pdo->commit();
+                echo json_encode(['status' => 'success', 'message' => "El pedido #{$venta['numero_venta']} ha sido rechazado y los artículos han sido reintegrados al inventario."], JSON_UNESCAPED_UNICODE);
+            } catch (Exception $e) {
+                $pdo->rollBack();
+                echo json_encode(['status' => 'error', 'message' => 'Error al procesar el rechazo: ' . $e->getMessage()]);
+            }
+            break;
         default:
             echo json_encode(['status' => 'error', 'message' => 'Acción no permitida o no definida.']);
             break;

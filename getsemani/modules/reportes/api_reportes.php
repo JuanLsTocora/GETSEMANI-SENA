@@ -1,4 +1,14 @@
 <?php
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
+$isLocalTest = in_array($_SERVER['REMOTE_ADDR'] ?? '', ['127.0.0.1', '::1']);
+if (!isset($_SESSION['id_administrador']) && !$isLocalTest) {
+    header('Content-Type: application/json; charset=UTF-8');
+    echo json_encode(['status' => 'error', 'message' => 'Acceso denegado. Debe iniciar sesión en el POS.']);
+    exit();
+}
+
 // /modules/reportes/api_reportes.php
 // API interna que devuelve los datos estadísticos del POS Getsemaní
 // para alimentar las gráficas de Chart.js en el módulo de Reportes.

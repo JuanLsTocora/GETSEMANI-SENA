@@ -1,4 +1,4 @@
-<?php
+﻿<?php
 // /login/procesar.php
 session_start();
 require_once '../config/conexion.php';
@@ -7,15 +7,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $usuario_ingresado = trim($_POST['usuario'] ?? '');
     $password_ingresada = trim($_POST['password'] ?? '');
     $origen = $_POST['origen'] ?? '';
+    $return_url = $_POST['return_url'] ?? $_SERVER['HTTP_REFERER'] ?? '';
 
-    if (empty($usuario_ingresado) || empty($password_ingresada)) {
+    // Función auxiliar para redirigir en caso de error
+    $redirect_error = function() use ($origen, $return_url) {
         if ($origen === 'web') {
-            header("Location: ../../admin?error=1");
+            if (!empty($return_url)) {
+                $base = strtok($return_url, '?');
+                header("Location: " . $base . "?error=1");
+            } else {
+                $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
+                $host_only = explode(':', $host)[0];
+                header("Location: http://" . $host_only . ":8080/admin?error=1");
+            }
         } else {
-            $_SESSION['error_login'] = 'Por favor, complete todos los campos.';
+            $_SESSION['error_login'] = 'El usuario o la contraseña son incorrectos.';
             header("Location: index.php");
         }
         exit();
+    };
+
+    if (empty($usuario_ingresado) || empty($password_ingresada)) {
+        if ($origen === 'web') {
+            $redirect_error();
+        } else {
+            $_SESSION['error_login'] = 'Por favor, complete todos los campos.';
+            header("Location: index.php");
+            exit();
+        }
     }
 
     try {
@@ -42,23 +61,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             exit();
 
         } else {
-            if ($origen === 'web') {
-                header("Location: ../../admin?error=1");
-            } else {
-                $_SESSION['error_login'] = 'El usuario o la contraseña son incorrectos.';
-                header("Location: index.php");
-            }
-            exit();
+            $redirect_error();
         }
 
     } catch (PDOException $e) {
-        if ($origen === 'web') {
-            header("Location: ../../admin?error=1");
-        } else {
-            $_SESSION['error_login'] = 'Error interno del servidor.';
-            header("Location: index.php");
-        }
-        exit();
+        $redirect_error();
     }
 
 } else {

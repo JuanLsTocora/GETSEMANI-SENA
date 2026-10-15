@@ -77,6 +77,14 @@ if (isset($_SESSION['id_administrador'])) {
                         <button type="submit" class="btn btn-gold btn-lg text-uppercase fw-bold fs-6">Ingresar</button>
                     </div>
                 </form>
+
+                <div class="text-center mt-4 pt-3 border-top">
+                    <small class="text-muted d-block" style="font-size: 0.72rem; line-height: 1.35;">
+                        <i class="fa-solid fa-shield-halved text-warning me-1"></i>
+                        Sistema protegido bajo la <strong>Ley 1273 de 2009</strong> (Delitos Informáticos) y <strong>Ley 1581 de 2012</strong>.<br>
+                        Acceso exclusivo para personal autorizado.
+                    </small>
+                </div>
             </div>
         </div>
     </div>

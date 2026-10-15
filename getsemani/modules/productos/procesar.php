@@ -56,7 +56,7 @@ try {
             $stockActual = intval($_POST['stock_actual'] ?? 0);
             $stockMinimo = intval($_POST['stock_minimo'] ?? 5);
 
-            if (empty($codigo) || empty($nombre) || empty($idCategoria) || $costo <= 0 || $precioVenta <= 0) {
+            if (empty($codigo) || empty($nombre) || empty($idCategoria) || $costo < 0 || $precioVenta <= 0) {
                 echo json_encode(['status' => 'error', 'message' => 'Por favor complete todos los campos obligatorios.']);
                 exit;
             }
@@ -156,7 +156,7 @@ try {
             $stockActual = intval($_POST['stock_actual'] ?? 0);
             $stockMinimo = intval($_POST['stock_minimo'] ?? 5);
 
-            if (empty($idProducto) || empty($nombre) || empty($idCategoria) || $costo <= 0 || $precioVenta <= 0) {
+            if (empty($idProducto) || empty($nombre) || empty($idCategoria) || $costo < 0 || $precioVenta <= 0) {
                 echo json_encode(['status' => 'error', 'message' => 'Datos insuficientes para la actualización.']);
                 exit;
             }
@@ -195,7 +195,7 @@ try {
                 precio_venta = :precio_venta, 
                 stock_actual = :stock_actual, 
                 stock_minimo = :stock_minimo, 
-                imagen = :imagen 
+                imagen = :imagen, imagen_frontal = :imagen 
                 WHERE id = :id");
 
             $stmtUpdate->execute([

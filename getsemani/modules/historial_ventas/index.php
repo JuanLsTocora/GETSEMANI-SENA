@@ -47,12 +47,13 @@ require_once '../../includes/navbar.php';
             <table id="tablaVentas" class="table table-striped table-hover w-100 align-middle">
                 <thead class="table-dark">
                     <tr>
-                        <th width="15%">Folio / Venta</th>
-                        <th width="20%">Fecha y Hora</th>
-                        <th width="15%">Método Pago</th>
-                        <th width="18%" class="text-end">Total Facturado</th>
-                        <th width="12%" class="text-center">Estado</th>
-                        <th width="20%" class="text-center">Acciones</th>
+                        <th width="14%">Folio / Venta</th>
+                        <th width="16%">Fecha y Hora</th>
+                        <th width="12%">Método Pago</th>
+                        <th width="15%" class="text-end">Total Facturado</th>
+                        <th width="10%" class="text-center">Venta</th>
+                        <th width="15%" class="text-center">Estado Pago</th>
+                        <th width="18%" class="text-center">Acciones</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -118,6 +119,77 @@ require_once '../../includes/navbar.php';
     </div>
 </div>
 
+
+<!-- Ventana Modal de Gestionar Pago / Comprobante -->
+<div class="modal fade" id="modalGestionPago" tabindex="-1" aria-labelledby="modalGestionPagoLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header bg-dark text-white">
+                <h5 class="modal-title fw-bold" id="modalGestionPagoLabel"><i class="fa-solid fa-receipt text-dorado me-2"></i> Gestión y Verificación de Pago</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <input type="hidden" id="pagoIdVenta" value="">
+                <input type="hidden" id="pagoNumeroVenta" value="">
+
+                <div class="row g-3 mb-4 pb-3 border-bottom">
+                    <div class="col-md-4">
+                        <small class="text-muted d-block fw-semibold">Número de Pedido</small>
+                        <span id="pagoLblNumero" class="fw-bold fs-6 text-dark"></span>
+                    </div>
+                    <div class="col-md-4">
+                        <small class="text-muted d-block fw-semibold">Total a Cobrar</small>
+                        <span id="pagoLblTotal" class="fw-bold fs-6 text-success"></span>
+                    </div>
+                    <div class="col-md-4">
+                        <small class="text-muted d-block fw-semibold">Método Seleccionado</small>
+                        <span id="pagoLblMetodo" class="badge bg-light text-dark border fs-6"></span>
+                    </div>
+                </div>
+
+                <div class="row g-3 mb-4">
+                    <div class="col-md-6">
+                        <small class="text-muted d-block fw-semibold">Estado Actual del Pago</small>
+                        <div id="pagoBadgeEstado" class="mt-1"></div>
+                    </div>
+                    <div class="col-md-6">
+                        <small class="text-muted d-block fw-semibold">Datos del Cliente</small>
+                        <div id="pagoDatosCliente" class="small text-muted mt-1"></div>
+                    </div>
+                </div>
+
+                <!-- Zona de Comprobante -->
+                <div class="card border mb-3 bg-light">
+                    <div class="card-body">
+                        <h6 class="fw-bold text-dark mb-3"><i class="fa-solid fa-image text-dorado me-2"></i> Comprobante Adjunto por el Cliente</h6>
+                        <div id="contenedorComprobante" class="text-center py-3">
+                            <!-- Inyección dinámica -->
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Campo de notas / motivo -->
+                <div class="mb-3">
+                    <label for="txtNotasPago" class="form-label fw-bold small text-muted">Notas de Verificación / Observación (Opcional):</label>
+                    <input type="text" class="form-control" id="txtNotasPago" placeholder="Ej: Verificado en App Nequi / Comprobante aprobado">
+                </div>
+            </div>
+            <div class="modal-footer bg-light d-flex justify-content-between">
+                <div>
+                    <button type="button" class="btn btn-outline-danger" id="btnRechazarPago" onclick="accionRechazarPago()">
+                        <i class="fa-solid fa-circle-xmark me-1"></i> Rechazar Comprobante
+                    </button>
+                </div>
+                <div>
+                    <button type="button" class="btn btn-secondary me-2" data-bs-dismiss="modal">Cerrar</button>
+                    <button type="button" class="btn btn-success fw-bold px-4" id="btnConfirmarPago" onclick="accionConfirmarPago()">
+                        <i class="fa-solid fa-circle-check me-1"></i> Confirmar Pago
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
 <?php require_once '../../includes/footer.php'; ?>
 
 <!-- Script de interacción de Historial de Ventas -->
@@ -167,9 +239,28 @@ $(document).ready(function() {
                 "className": "text-center",
                 "render": function(data) {
                     if (data === 'Activo') {
-                        return `<span class="badge bg-success px-3 py-2 w-75"><i class="fa-solid fa-circle-check me-1"></i> Activo</span>`;
+                        return `<span class="badge bg-success px-2 py-1"><i class="fa-solid fa-circle-check me-1"></i> Activo</span>`;
                     } else {
-                        return `<span class="badge bg-danger px-3 py-2 w-75"><i class="fa-solid fa-ban me-1"></i> Anulado</span>`;
+                        return `<span class="badge bg-danger px-2 py-1"><i class="fa-solid fa-ban me-1"></i> Anulado</span>`;
+                    }
+                }
+            },
+            { 
+                "data": "estado_pago",
+                "className": "text-center",
+                "render": function(data, type, row) {
+                    const st = data || 'Pendiente';
+                    if (st === 'Pagado') {
+                        return `<span class="badge bg-success px-2 py-1"><i class="fa-solid fa-circle-check me-1"></i> Pagado</span>`;
+                    } else if (st === 'Comprobante_Enviado') {
+                        return `<span class="badge bg-info text-dark px-2 py-1 fw-bold" style="cursor: pointer;" onclick="abrirModalPago(${row.id})" title="Clic para revisar comprobante"><i class="fa-solid fa-file-invoice-dollar me-1"></i> Comprobante Adjunto</span>`;
+                    } else if (st === 'Rechazado') {
+                        return `<span class="badge bg-danger px-2 py-1"><i class="fa-solid fa-circle-xmark me-1"></i> Rechazado</span>`;
+                    } else {
+                        if (row.numero_venta && row.numero_venta.startsWith('WEB-')) {
+                            return `<span class="badge bg-warning text-dark px-2 py-1"><i class="fa-solid fa-clock me-1"></i> Por Pagar</span>`;
+                        }
+                        return `<span class="badge bg-secondary px-2 py-1"><i class="fa-solid fa-check me-1"></i> POS</span>`;
                     }
                 }
             },
@@ -182,11 +273,21 @@ $(document).ready(function() {
                         ? `<button class="btn btn-sm btn-outline-secondary rounded" disabled title="Venta ya anulada"><i class="fa-solid fa-ban"></i></button>`
                         : `<button class="btn btn-sm btn-outline-danger rounded" onclick="confirmarAnulacion(${row.id}, '${row.numero_venta}')" title="Anular Venta"><i class="fa-solid fa-ban"></i></button>`;
 
+                    let botonPago = '';
+                    if (row.numero_venta && row.numero_venta.startsWith('WEB-')) {
+                        const esComprobante = (row.estado_pago === 'Comprobante_Enviado');
+                        const esPagado = (row.estado_pago === 'Pagado');
+                        const claseBtn = esPagado ? 'btn-outline-success' : (esComprobante ? 'btn-primary' : 'btn-outline-warning');
+                        const tituloBtn = esPagado ? 'Ver Pago Confirmado' : (esComprobante ? 'Revisar Comprobante' : 'Gestionar Pago');
+                        botonPago = `<button class="btn btn-sm ${claseBtn} me-1 rounded" onclick="abrirModalPago(${row.id})" title="${tituloBtn}"><i class="fa-solid fa-money-bill-transfer"></i></button>`;
+                    }
+
                     return `
                         <div class="btn-group" role="group">
                             <button class="btn btn-sm btn-outline-dark me-1 rounded" onclick="verDetalleVenta(${row.id}, '${row.numero_venta}', '${row.created_at}', ${row.total}, '${row.observaciones || ''}')" title="Ver Detalle">
                                 <i class="fa-solid fa-eye"></i>
                             </button>
+                            ${botonPago}
                             ${botonAnular}
                         </div>
                     `;
@@ -330,6 +431,215 @@ function ejecutarAnulacionBackend(idVenta) {
         error: function() {
             Swal.fire('Error', 'Ocurrió un error inesperado al procesar la anulación en el servidor.', 'error');
         }
+    });
+}
+
+// =================== GESTIÓN DE PAGOS WEB ===================
+let ventaActualPago = null;
+
+function abrirModalPago(idVenta) {
+    const filas = tablaVentas.rows().data().toArray();
+    const venta = filas.find(v => v.id == idVenta);
+    if (!venta) return;
+
+    ventaActualPago = venta;
+    $('#pagoIdVenta').val(venta.id);
+    $('#pagoNumeroVenta').val(venta.numero_venta);
+    $('#pagoLblNumero').text(venta.numero_venta);
+    $('#pagoLblTotal').text(formateadorCOP.format(venta.total));
+    $('#pagoLblMetodo').text(venta.metodo_pago || 'No especificado');
+    $('#txtNotasPago').val(venta.notas_pago || '');
+
+    // Badge estado
+    let badgeHtml = '';
+    const st = venta.estado_pago || 'Pendiente';
+    if (st === 'Pagado') {
+        badgeHtml = `<span class="badge bg-success fs-6"><i class="fa-solid fa-circle-check me-1"></i> Pagado (Confirmado)</span>`;
+    } else if (st === 'Comprobante_Enviado') {
+        badgeHtml = `<span class="badge bg-info text-dark fs-6"><i class="fa-solid fa-file-invoice-dollar me-1"></i> Comprobante Adjunto (Por Verificar)</span>`;
+    } else if (st === 'Rechazado') {
+        badgeHtml = `<span class="badge bg-danger fs-6"><i class="fa-solid fa-circle-xmark me-1"></i> Rechazado</span>`;
+    } else {
+        badgeHtml = `<span class="badge bg-warning text-dark fs-6"><i class="fa-solid fa-clock me-1"></i> Pendiente de Pago</span>`;
+    }
+    $('#pagoBadgeEstado').html(badgeHtml);
+
+    // Parse cliente info
+    let clienteTexto = 'No hay datos de cliente disponibles.';
+    if (venta.observaciones) {
+        clienteTexto = venta.observaciones.replace(/ \| /g, '<br>');
+    }
+    $('#pagoDatosCliente').html(clienteTexto);
+
+    // Comprobante
+    const contComp = $('#contenedorComprobante');
+    if (venta.comprobante_pago) {
+        const urlComp = `../../${venta.comprobante_pago}`;
+        const esPdf = venta.comprobante_pago.toLowerCase().endsWith('.pdf');
+        if (esPdf) {
+            contComp.html(`
+                <div class="p-3">
+                    <i class="fa-solid fa-file-pdf fa-3x text-danger mb-2"></i>
+                    <p class="mb-2 fw-bold text-dark">Comprobante en formato PDF</p>
+                    <a href="${urlComp}" target="_blank" class="btn btn-primary btn-sm">
+                        <i class="fa-solid fa-arrow-up-right-from-square me-1"></i> Abrir PDF en pestaña nueva
+                    </a>
+                </div>
+            `);
+        } else {
+            contComp.html(`
+                <a href="${urlComp}" target="_blank" title="Clic para ampliar en pestaña nueva">
+                    <img src="${urlComp}" alt="Comprobante de Pago" class="img-fluid rounded border shadow-sm" style="max-height: 380px; object-fit: contain;">
+                </a>
+                <div class="mt-2">
+                    <a href="${urlComp}" target="_blank" class="btn btn-outline-dark btn-sm">
+                        <i class="fa-solid fa-magnifying-glass-plus me-1"></i> Ver tamaño completo
+                    </a>
+                </div>
+            `);
+        }
+    } else {
+        contComp.html(`
+            <div class="text-muted py-3">
+                <i class="fa-regular fa-clock fa-2x mb-2 text-warning d-block"></i>
+                <span>El cliente no ha subido comprobante para este pedido todavía.</span>
+            </div>
+        `);
+    }
+
+    // Adaptar botón de rechazo según si hay comprobante o no
+    const tieneComprobante = !!venta.comprobante_pago;
+    if (tieneComprobante) {
+        $('#btnRechazarPago').html('<i class="fa-solid fa-circle-xmark me-1"></i> Rechazar Comprobante');
+    } else {
+        $('#btnRechazarPago').html('<i class="fa-solid fa-circle-xmark me-1"></i> Rechazar Pedido');
+    }
+
+    // Botones según estado
+    if (st === 'Pagado') {
+        $('#btnConfirmarPago').prop('disabled', true).html('<i class="fa-solid fa-check me-1"></i> Ya Aprobado');
+        $('#btnRechazarPago').prop('disabled', false);
+    } else if (st === 'Rechazado') {
+        $('#btnRechazarPago').prop('disabled', true).html('<i class="fa-solid fa-ban me-1"></i> Ya Rechazado');
+        $('#btnConfirmarPago').prop('disabled', false).html('<i class="fa-solid fa-circle-check me-1"></i> Confirmar Pago');
+    } else {
+        $('#btnConfirmarPago').prop('disabled', false).html('<i class="fa-solid fa-circle-check me-1"></i> Confirmar Pago');
+        $('#btnRechazarPago').prop('disabled', false);
+    }
+
+    $('#modalGestionPago').modal('show');
+}
+
+function accionConfirmarPago() {
+    if (!ventaActualPago) return;
+
+    Swal.fire({
+        title: `¿Confirmar pago del pedido ${ventaActualPago.numero_venta}?`,
+        text: "Se marcará el pedido como PAGADO y se notificará automáticamente al cliente por correo electrónico.",
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonColor: '#198754',
+        cancelButtonColor: '#6c757d',
+        confirmButtonText: 'Sí, confirmar y notificar',
+        cancelButtonText: 'Cancelar'
+    }).then(res => {
+        if (!res.isConfirmed) return;
+
+        Swal.fire({
+            title: 'Confirmando pago...',
+            text: 'Actualizando estado y enviando notificación',
+            allowOutsideClick: false,
+            didOpen: () => { Swal.showLoading(); }
+        });
+
+        const notas = $('#txtNotasPago').val();
+
+        $.ajax({
+            url: 'procesar.php',
+            type: 'POST',
+            data: {
+                accion: 'confirmar_pago',
+                id_venta: ventaActualPago.id,
+                notas_pago: notas
+            },
+            dataType: 'json',
+            success: function(resp) {
+                if (resp.status === 'success') {
+                    $('#modalGestionPago').modal('hide');
+                    tablaVentas.ajax.reload();
+                    Swal.fire({
+                        icon: 'success',
+                        title: '¡Pago Confirmado!',
+                        text: resp.message,
+                        confirmButtonColor: '#198754'
+                    });
+                } else {
+                    Swal.fire('Error', resp.message || 'No se pudo confirmar el pago.', 'error');
+                }
+            },
+            error: function(xhr) {
+                Swal.fire('Error', 'Error de comunicación con el servidor al confirmar el pago.', 'error');
+            }
+        });
+    });
+}
+
+function accionRechazarPago() {
+    if (!ventaActualPago) return;
+
+    const tieneComprobante = !!ventaActualPago.comprobante_pago;
+    const notaPrevia = $('#txtNotasPago').val().trim();
+    const titulo = tieneComprobante 
+        ? `¿Rechazar comprobante del pedido ${ventaActualPago.numero_venta}?`
+        : `¿Rechazar el pedido ${ventaActualPago.numero_venta}?`;
+    const placeholder = tieneComprobante
+        ? 'Ej: El valor transferido no coincide / Comprobante ilegible'
+        : 'Ej: Cliente no realizó la transferencia / Pedido cancelado';
+
+    Swal.fire({
+        title: titulo,
+        input: 'text',
+        inputValue: notaPrevia,
+        inputLabel: 'Motivo del rechazo / cancelación:',
+        inputPlaceholder: placeholder,
+        icon: 'warning',
+        showCancelButton: true,
+        confirmButtonColor: '#dc3545',
+        cancelButtonColor: '#6c757d',
+        confirmButtonText: 'Sí, rechazar',
+        cancelButtonText: 'Cancelar'
+    }).then(res => {
+        if (!res.isConfirmed) return;
+
+        const motivo = (res.value && res.value.trim().length > 0) ? res.value.trim() : (notaPrevia || 'Comprobante no válido o pago no recibido');
+
+        $.ajax({
+            url: 'procesar.php',
+            type: 'POST',
+            data: {
+                accion: 'rechazar_pago',
+                id_venta: ventaActualPago.id,
+                motivo: motivo
+            },
+            dataType: 'json',
+            success: function(resp) {
+                if (resp.status === 'success') {
+                    $('#modalGestionPago').modal('hide');
+                    tablaVentas.ajax.reload();
+                    Swal.fire({
+                        icon: 'info',
+                        title: 'Comprobante Rechazado',
+                        text: resp.message,
+                        confirmButtonColor: '#dc3545'
+                    });
+                } else {
+                    Swal.fire('Error', resp.message || 'No se pudo rechazar.', 'error');
+                }
+            },
+            error: function() {
+                Swal.fire('Error', 'Error de comunicación con el servidor.', 'error');
+            }
+        });
     });
 }
 </script>

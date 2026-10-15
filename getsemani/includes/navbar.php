@@ -1,12 +1,13 @@
-<?php
+﻿<?php
 // /includes/navbar.php
 
 // Determinar la URL directa a la Tienda Web (Página Principal)
 $host = $_SERVER['HTTP_HOST'] ?? '';
-$is_local = ($host === 'localhost' || strpos($host, '127.0.0.1') !== false);
+$client_host = explode(':', $host)[0];
+$is_local = ($client_host === 'localhost' || $client_host === '127.0.0.1' || filter_var($client_host, FILTER_VALIDATE_IP));
 
 if ($is_local) {
-    $url_tienda_web = 'http://localhost:8080/prueba_getsemani/';
+    $url_tienda_web = 'http://' . $client_host . ':8080/';
 } else {
     // En producción (ej: tecnicosuperiorneiva.com.co/prueba_getsemani/)
     $uri = $_SERVER['REQUEST_URI'] ?? '';

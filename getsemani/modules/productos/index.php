@@ -25,6 +25,29 @@ $categorias = $sentenciaCategorias->fetchAll(PDO::FETCH_ASSOC);
 <!-- Tarjeta con la tabla de productos -->
 <div class="card shadow-sm border-0">
     <div class="card-body p-4">
+        <!-- Barra de filtros rápidos -->
+        <div class="row g-2 mb-3 align-items-center">
+            <div class="col-md-5 col-lg-4">
+                <div class="input-group shadow-sm">
+                    <span class="input-group-text bg-white text-dark fw-bold border-end-0">
+                        <i class="fa-solid fa-layer-group text-dorado me-2"></i> Categoría:
+                    </span>
+                    <select id="filtroCategoria" class="form-select border-start-0" style="cursor: pointer;">
+                        <option value="">-- Todas las Categorías --</option>
+                        <?php foreach ($categorias as $cat): ?>
+                            <option value="<?php echo htmlspecialchars($cat['nombre']); ?>"><?php echo htmlspecialchars($cat['nombre']); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                    <button class="btn btn-outline-secondary" type="button" id="btnLimpiarFiltroCat" title="Mostrar todas las categorías">
+                        <i class="fa-solid fa-rotate-left"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="col-md-7 col-lg-8 text-md-end text-muted small">
+                <span id="txtInfoFiltro"></span>
+            </div>
+        </div>
+
         <div class="table-responsive">
             <table id="tablaProductos" class="table table-striped table-hover w-100 align-middle">
                 <thead class="table-dark">
@@ -182,7 +205,7 @@ $(document).ready(function() {
                 "data": "imagen",
                 "render": function(data) {
                     if (data) {
-                        return '<img src="../../' + data + '" class="rounded shadow-sm" style="width: 50px; height: 50px; object-fit: cover;">';
+                        return '<img src="../../' + data + '" class="rounded shadow-sm" style="width: 50px; height: 50px; object-fit: contain; background: #fdfbf7; padding: 2px;">';
                     }
                     return '<span class="badge bg-light text-muted border">Sin foto</span>';
                 }
@@ -233,6 +256,23 @@ $(document).ready(function() {
             "url": "https://cdn.datatables.net/plug-ins/1.13.6/i18n/es-ES.json"
         },
         "order": [[1, "asc"]]
+    });
+
+    // Filtro interactivo por Categoría
+    $('#filtroCategoria').on('change', function() {
+        const cat = $(this).val();
+        if (cat) {
+            // Columna 3 es 'categoria'
+            tablaProductos.column(3).search('^' + $.fn.dataTable.util.escapeRegex(cat) + '$', true, false).draw();
+            $('#txtInfoFiltro').html('<i class="fa-solid fa-filter me-1 text-dorado"></i> Filtrando categoría: <strong class="text-dark">' + $('<div>').text(cat).html() + '</strong>');
+        } else {
+            tablaProductos.column(3).search('').draw();
+            $('#txtInfoFiltro').html('');
+        }
+    });
+
+    $('#btnLimpiarFiltroCat').on('click', function() {
+        $('#filtroCategoria').val('').trigger('change');
     });
 
     // Vista previa de imagen principal
@@ -344,7 +384,7 @@ function cargarProducto(id) {
                     p.imagenes_galeria.forEach(img => {
                         htmlGal += `
                             <div class="position-relative d-inline-block border rounded p-1" id="gal-img-${img.id}">
-                                <img src="../../${img.ruta_imagen}" style="width: 70px; height: 70px; object-fit: cover;" class="rounded">
+                                <img src="../../${img.ruta_imagen}" style="width: 70px; height: 70px; object-fit: contain; background: #fdfbf7; padding: 2px;" class="rounded">
                                 <button type="button" class="btn btn-danger btn-sm position-absolute top-0 end-0 p-0 rounded-circle" style="width: 20px; height: 20px; font-size: 10px; line-height: 1;" onclick="eliminarFotoGaleria(${img.id})" title="Eliminar foto">
                                     &times;
                                 </button>

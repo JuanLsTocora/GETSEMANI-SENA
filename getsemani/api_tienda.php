@@ -15,11 +15,16 @@ if (isset($_SERVER['REQUEST_METHOD']) && $_SERVER['REQUEST_METHOD'] === 'OPTIONS
 }
 
 require_once __DIR__ . '/config/conexion.php';
+require_once __DIR__ . '/includes/mailer.php';
 
 // Auto-migración defensiva de la base de datos (material y galería)
 try {
     $pdo->exec("ALTER TABLE productos ADD COLUMN material VARCHAR(100) DEFAULT 'General'");
 } catch (Throwable $tMig1) {}
+try {
+    $pdo->exec("ALTER TABLE productos ADD COLUMN imagen_frontal VARCHAR(255) NULL");
+    $pdo->exec("ALTER TABLE productos ADD COLUMN imagen_trasera VARCHAR(255) NULL");
+} catch (Throwable $tMigCols) {}
 
 // Limpieza de números de venta vacíos para evitar colisión de unicidad
 try {
@@ -93,91 +98,91 @@ try {
         case 'productos':
             $sort = $_GET['sort'] ?? '';
             
-            // Comprobar si la columna 'material' existe para evitar error 1054
             $hasMaterial = false;
             try {
                 $chkCol = $pdo->query("SHOW COLUMNS FROM productos LIKE 'material'");
                 $hasMaterial = ($chkCol && $chkCol->fetch() !== false);
             } catch (Throwable $tCol) {}
 
-            $selectMaterial = $hasMaterial ? "COALESCE(p.material, 'General') AS material" : "'General' AS material";
-
-            $selectExtra = "";
-            $orderBy = "ORDER BY p.nombre ASC";
+            $sql = "
+                SELECT 
+                    p.id, 
+                    p.nombre, 
+                    p.precio_venta, 
+                    c.nombre AS categoria, 
+                    p.imagen,
+                    p.imagen_frontal,
+                    p.imagen_trasera, 
+                    " . ($hasMaterial ? "p.material," : "'General' AS material,") . "
+                    p.descripcion, 
+                    p.stock_actual,
+                    COALESCE(SUM(vd.cantidad), 0) AS total_vendido
+                FROM productos p
+                LEFT JOIN categorias c ON p.id_categoria = c.id
+                LEFT JOIN ventas_detalle vd ON p.id = vd.id_producto
+                WHERE (p.estado = 'Activo' OR p.estado IS NULL) AND p.stock_actual > 0
+                GROUP BY p.id
+            ";
             
             if ($sort === 'vendidos') {
-                $selectExtra = ", (SELECT COALESCE(SUM(cantidad), 0) FROM ventas_detalle WHERE id_producto = p.id) as total_vendido";
-                $orderBy = "ORDER BY total_vendido DESC, p.nombre ASC";
+                $sql .= " ORDER BY total_vendido DESC, p.id DESC";
             } elseif ($sort === 'nuevos') {
-                $orderBy = "ORDER BY p.id DESC";
+                $sql .= " ORDER BY p.id DESC";
+            } else {
+                $sql .= " ORDER BY p.nombre ASC";
             }
             
-            $resultados = [];
-            try {
-                $query = "
-                    SELECT p.id, p.nombre, p.precio_venta, p.descripcion, p.imagen, p.stock_actual, 
-                           {$selectMaterial},
-                           c.nombre AS categoria {$selectExtra}
-                    FROM productos p
-                    LEFT JOIN categorias c ON p.id_categoria = c.id
-                    WHERE p.estado = 'Activo' AND p.stock_actual > 0
-                    {$orderBy}
-                ";
-                $stmt = $pdo->query($query);
-                $resultados = $stmt->fetchAll(PDO::FETCH_ASSOC);
-            } catch (Throwable $e1) {
-                try {
-                    $querySimple = "
-                        SELECT p.id, p.nombre, p.precio_venta, p.descripcion, p.imagen, p.stock_actual, 
-                               {$selectMaterial},
-                               c.nombre AS categoria
-                        FROM productos p
-                        LEFT JOIN categorias c ON p.id_categoria = c.id
-                        WHERE p.estado = 'Activo' AND p.stock_actual > 0
-                        ORDER BY p.id DESC
-                    ";
-                    $stmt = $pdo->query($querySimple);
-                    $resultados = $stmt->fetchAll(PDO::FETCH_ASSOC);
-                } catch (Throwable $e2) {
-                    $queryUltra = "
-                        SELECT p.id, p.nombre, p.precio_venta, p.descripcion, p.imagen, p.stock_actual,
-                               'General' AS material,
-                               'General' AS categoria
-                        FROM productos p
-                        WHERE p.estado = 'Activo'
-                        ORDER BY p.id DESC
-                    ";
-                    $stmt = $pdo->query($queryUltra);
-                    $resultados = $stmt->fetchAll(PDO::FETCH_ASSOC);
-                }
-            }
-
-            // Consultar imágenes adicionales de la tabla productos_imagenes
-            $galeriaMap = [];
-            try {
-                $stmtGal = $pdo->query("SELECT id_producto, ruta_imagen FROM productos_imagenes ORDER BY orden ASC, id ASC");
-                while ($gRow = $stmtGal->fetch(PDO::FETCH_ASSOC)) {
-                    $galeriaMap[$gRow['id_producto']][] = obtenerUrlImagen($gRow['ruta_imagen']);
-                }
-            } catch (Throwable $tGal) {}
+            $stmt = $pdo->query($sql);
+            $resultados = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            
+            $stmtImg = $pdo->prepare("SELECT ruta_imagen FROM productos_imagenes WHERE id_producto = :id_producto ORDER BY orden ASC, id ASC");
             
             $productos = [];
             foreach ($resultados as $row) {
-                $catSlug = strtolower(str_replace([' ', 'á', 'é', 'í', 'ó', 'ú', 'ñ'], ['_', 'a', 'e', 'i', 'o', 'u', 'n'], $row['categoria'] ?? 'general'));
+                $catNombre = mb_strtolower(trim($row['categoria'] ?? 'general'));
+                $catSlug = 'general';
+                if (strpos($catNombre, 'medalla') !== false) {
+                    $catSlug = 'medallas';
+                } elseif (strpos($catNombre, 'novena') !== false) {
+                    $catSlug = 'novenas';
+                } elseif (strpos($catNombre, 'cristo') !== false || strpos($catNombre, 'cruz') !== false) {
+                    $catSlug = 'cristos';
+                } elseif (strpos($catNombre, 'libro') !== false) {
+                    $catSlug = 'libros';
+                } elseif (strpos($catNombre, 'manilla') !== false) {
+                    $catSlug = 'manillas';
+                } elseif (strpos($catNombre, 'velon') !== false || strpos($catNombre, 'vela') !== false || strpos($catNombre, 'cirio') !== false) {
+                    $catSlug = 'velones';
+                } elseif (strpos($catNombre, 'rosario') !== false) {
+                    $catSlug = 'rosarios';
+                } elseif (strpos($catNombre, 'imagen') !== false || strpos($catNombre, 'figura') !== false) {
+                    $catSlug = 'imagenes';
+                }
                 
                 $imgPrincipal = obtenerUrlImagen($row['imagen']);
                 $todasLasImagenes = [];
                 if (!empty($imgPrincipal)) {
                     $todasLasImagenes[] = $imgPrincipal;
                 }
-                if (!empty($galeriaMap[$row['id']])) {
-                    foreach ($galeriaMap[$row['id']] as $imgExtra) {
-                        if (!in_array($imgExtra, $todasLasImagenes)) {
-                            $todasLasImagenes[] = $imgExtra;
+                
+                try {
+                    $stmtImg->execute([':id_producto' => $row['id']]);
+                    $galeria = $stmtImg->fetchAll(PDO::FETCH_COLUMN);
+                    foreach ($galeria as $rutaGal) {
+                        $urlGal = obtenerUrlImagen($rutaGal);
+                        if (!empty($urlGal) && !in_array($urlGal, $todasLasImagenes)) {
+                            $todasLasImagenes[] = $urlGal;
                         }
                     }
+                } catch (Throwable $tImg) {}
+                
+                if (empty($todasLasImagenes)) {
+                    $todasLasImagenes[] = obtenerUrlImagen('uploads/productos/default.png');
                 }
-
+                if (empty($imgPrincipal)) {
+                    $imgPrincipal = $todasLasImagenes[0];
+                }
+                
                 $mat = !empty($row['material']) ? trim($row['material']) : 'General';
                 
                 $productos[] = [
@@ -188,6 +193,8 @@ try {
                     'categoryName' => $row['categoria'] ?? 'General',
                     'material' => $mat,
                     'image' => $imgPrincipal,
+                    'imagen_frontal' => $imgPrincipal,
+                    'imagen_trasera' => (count($todasLasImagenes) > 1 ? $todasLasImagenes[1] : null),
                     'images' => $todasLasImagenes,
                     'shortDescription' => mb_substr($row['descripcion'] ?? '', 0, 80) . '...',
                     'description' => $row['descripcion'] ?? '',
@@ -214,14 +221,12 @@ try {
             $total = (float)($data['total'] ?? 0);
             $subtotal = isset($data['subtotal']) ? (float)$data['subtotal'] : $total;
             
-            // 1. Generar número de venta único seguro con prefijo WEB
             do {
                 $numeroVenta = 'WEB-' . date('YmdHis') . mt_rand(10, 99);
                 $stmtCheckNum = $pdo->prepare("SELECT id FROM ventas WHERE numero_venta = :numero_venta");
                 $stmtCheckNum->execute([':numero_venta' => $numeroVenta]);
             } while ($stmtCheckNum->fetch());
             
-            // 2. Mapear método de pago admitido por el ENUM ('Efectivo', 'Nequi', 'DaviPlata')
             $metodoRaw = $data['metodo_pago'] ?? 'Efectivo';
             if (stripos($metodoRaw, 'Nequi') !== false) {
                 $metodoPagoEnum = 'Nequi';
@@ -231,7 +236,6 @@ try {
                 $metodoPagoEnum = 'Efectivo';
             }
             
-            // 3. Preparar observaciones completas con datos del cliente web
             $observaciones = "Pedido Web #" . $numeroVenta;
             if (!empty($data['cliente']) && is_array($data['cliente'])) {
                 $c = $data['cliente'];
@@ -252,10 +256,9 @@ try {
                 $observaciones = "Pedido Web | Método reportado: " . $metodoRaw;
             }
             
-            // 4. Insertar la venta completando todas las columnas requeridas de la tabla ventas
             $stmtVenta = $pdo->prepare("
-                INSERT INTO ventas (numero_venta, subtotal, descuento, total, metodo_pago, dinero_recibido, cambio, observaciones, estado, created_at)
-                VALUES (:numero_venta, :subtotal, 0.00, :total, :metodo_pago, :dinero_recibido, 0.00, :observaciones, 'Activo', NOW())
+                INSERT INTO ventas (numero_venta, subtotal, descuento, total, metodo_pago, estado_pago, dinero_recibido, cambio, observaciones, estado, created_at)
+                VALUES (:numero_venta, :subtotal, 0.00, :total, :metodo_pago, 'Pendiente', :dinero_recibido, 0.00, :observaciones, 'Activo', NOW())
             ");
             $stmtVenta->execute([
                 ':numero_venta'   => $numeroVenta,
@@ -267,7 +270,7 @@ try {
             ]);
             $id_venta = $pdo->lastInsertId();
             
-            // 5. Insertar detalle de venta y descontar stock
+            $lineasDetalle = [];
             foreach ($data['lines'] as $line) {
                 $id_producto = (int)$line['productId'];
                 $cantidad = (int)$line['qty'];
@@ -302,9 +305,26 @@ try {
                     ':cantidad' => $cantidad,
                     ':id' => $id_producto
                 ]);
+
+                $lineasDetalle[] = [
+                    'productId' => $id_producto,
+                    'nombre' => $prod['nombre'],
+                    'qty' => $cantidad,
+                    'price' => $precio_unitario
+                ];
             }
             
             $pdo->commit();
+
+            // Despacho de notificación a Gmail y confirmación al cliente
+            try {
+                $mailer = new GetsemaniMailer($pdo);
+                $correoDestino = $mailer->getCorreoNotificaciones();
+                $clienteData = $data['cliente'] ?? [];
+                $htmlPedido = plantillaHtmlPedido($numeroVenta, $clienteData, $total, $subtotal, $metodoPagoEnum, $lineasDetalle);
+                $correoCliente = !empty($clienteData['correo']) ? trim($clienteData['correo']) : null;
+                $mailer->enviar($correoDestino, "Nuevo Pedido Web #$numeroVenta", $htmlPedido, $correoCliente);
+            } catch (Throwable $tMail) {}
             
             echo json_encode([
                 'status' => 'success',
@@ -313,7 +333,202 @@ try {
                 'numero_venta' => $numeroVenta
             ], JSON_UNESCAPED_UNICODE);
             break;
-            
+
+        case 'contacto':
+            $stmt = $pdo->query("SELECT * FROM configuracion_contacto LIMIT 1");
+            $conf = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$conf) {
+                $conf = [
+                    'nombre_tienda' => 'Artículos Religiosos Getsemaní',
+                    'direccion' => 'Carrera 20A #50-66',
+                    'barrio_ciudad' => 'Barrio Álamos Norte - Neiva, Huila',
+                    'telefono' => '+57 315 733 5368',
+                    'whatsapp' => '573157335368',
+                    'correo_tienda' => 'getsemani.neiva@gmail.com',
+                    'mapa_query' => 'Carrera+20A+%2350-66,+Barrio+Alamos+Norte,+Neiva,+Huila,+Colombia',
+                    'horario_semana' => '8:00 a. m. – 7:00 p. m.',
+                    'horario_sabado' => '8:00 a. m. – 6:00 p. m.',
+                    'horario_domingo' => 'Cerrado'
+                ];
+            }
+            unset($conf['smtp_pass']);
+            echo json_encode([
+                'status' => 'success',
+                'data' => $conf
+            ], JSON_UNESCAPED_UNICODE);
+            break;
+
+        case 'contacto_enviar':
+            $inputRaw = @file_get_contents('php://input');
+            $datos = json_decode($inputRaw, true);
+            if (!$datos) {
+                $datos = $_POST;
+            }
+            $nombre = trim($datos['nombre'] ?? '');
+            $correo = trim($datos['correo'] ?? '');
+            $telefono = trim($datos['telefono'] ?? '');
+            $asunto = trim($datos['asunto'] ?? 'Consulta desde la web');
+            $mensaje = trim($datos['mensaje'] ?? '');
+
+            if (empty($nombre) || empty($correo) || empty($mensaje)) {
+                throw new Exception("Por favor completa los campos obligatorios: nombre, correo y mensaje.");
+            }
+
+            $stmtMsg = $pdo->prepare("INSERT INTO mensajes_contacto (nombre, correo, telefono, asunto, mensaje) VALUES (?, ?, ?, ?, ?)");
+            $stmtMsg->execute([$nombre, $correo, $telefono, $asunto, $mensaje]);
+            $idMsg = $pdo->lastInsertId();
+
+            $mailStatus = 'not_sent';
+            try {
+                $mailer = new GetsemaniMailer($pdo);
+                $destino = $mailer->getCorreoNotificaciones();
+                $htmlContacto = plantillaHtmlContacto($nombre, $correo, $telefono, $asunto, $mensaje);
+                $resEnvio = $mailer->enviar($destino, "Nuevo Mensaje Web: $asunto", $htmlContacto);
+                $mailStatus = $resEnvio['status'];
+            } catch (Throwable $t) {
+                $mailStatus = 'error';
+            }
+
+            echo json_encode([
+                'status' => 'success',
+                'mensaje' => 'Tu mensaje ha sido enviado y registrado correctamente. Nos pondremos en contacto pronto.',
+                'id_mensaje' => $idMsg,
+                'email_status' => $mailStatus
+            ], JSON_UNESCAPED_UNICODE);
+            break;
+
+        case 'faqs':
+        case 'preguntas_frecuentes':
+            $stmt = $pdo->query("SELECT id, pregunta, respuesta, orden, activo FROM preguntas_frecuentes WHERE activo = 1 ORDER BY orden ASC, id ASC");
+            $faqs = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            echo json_encode(['status' => 'success', 'data' => $faqs], JSON_UNESCAPED_UNICODE);
+            break;
+
+        case 'promociones':
+            $stmt = $pdo->query("SELECT * FROM promociones_multimedia WHERE activo = 1 ORDER BY orden ASC, id DESC");
+            $promos = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            $lista = [];
+            foreach ($promos as $row) {
+                $mediaUrl = !empty($row['ruta_archivo']) ? obtenerUrlImagen($row['ruta_archivo']) : ($row['url_externa'] ?? '');
+                $lista[] = [
+                    'id' => (string)$row['id'],
+                    'titulo' => $row['titulo'],
+                    'descripcion' => $row['descripcion'] ?? '',
+                    'tipo' => $row['tipo'],
+                    'formato' => $row['formato'] ?? 'horizontal',
+                    'media_url' => $mediaUrl,
+                    'url_externa' => $row['url_externa'] ?? '',
+                    'etiqueta' => $row['etiqueta'] ?? 'Oferta Especial',
+                    'precio_oferta' => $row['precio_oferta'] ? (float)$row['precio_oferta'] : null,
+                    'precio_regular' => $row['precio_regular'] ? (float)$row['precio_regular'] : null,
+                    'orden' => (int)$row['orden']
+                ];
+            }
+            echo json_encode([
+                'status' => 'success',
+                'data' => $lista
+            ], JSON_UNESCAPED_UNICODE);
+            break;
+
+        case 'cuentas_pago':
+            $stmt = $pdo->query("SELECT nequi_titular, nequi_numero, nequi_qr, daviplata_titular, daviplata_numero, daviplata_qr, bancolombia_tipo, bancolombia_numero, bancolombia_titular, instrucciones_pago FROM configuracion_contacto WHERE id = 1");
+            $cp = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$cp) {
+                $cp = [
+                    'nequi_titular' => 'Artículos Religiosos Getsemaní',
+                    'nequi_numero' => '3157335368',
+                    'nequi_qr' => '',
+                    'daviplata_titular' => 'Artículos Religiosos Getsemaní',
+                    'daviplata_numero' => '3157335368',
+                    'daviplata_qr' => '',
+                    'bancolombia_tipo' => 'Ahorros',
+                    'bancolombia_numero' => '',
+                    'bancolombia_titular' => 'Artículos Religiosos Getsemaní',
+                    'instrucciones_pago' => ''
+                ];
+            }
+            $cp['nequi_qr_url'] = !empty($cp['nequi_qr']) ? obtenerUrlImagen($cp['nequi_qr']) : '';
+            $cp['daviplata_qr_url'] = !empty($cp['daviplata_qr']) ? obtenerUrlImagen($cp['daviplata_qr']) : '';
+            echo json_encode(['status' => 'success', 'data' => $cp], JSON_UNESCAPED_UNICODE);
+            break;
+
+        case 'subir_comprobante':
+            $numeroVenta = trim($_POST['numero_venta'] ?? '');
+            if (empty($numeroVenta)) {
+                throw new Exception("Número de pedido no proporcionado.");
+            }
+
+            $stmtCheck = $pdo->prepare("SELECT id, total, metodo_pago, observaciones FROM ventas WHERE numero_venta = ?");
+            $stmtCheck->execute([$numeroVenta]);
+            $venta = $stmtCheck->fetch(PDO::FETCH_ASSOC);
+            if (!$venta) {
+                throw new Exception("El pedido #$numeroVenta no existe en el sistema.");
+            }
+
+            if (!isset($_FILES['comprobante']) || $_FILES['comprobante']['error'] !== UPLOAD_ERR_OK) {
+                throw new Exception("Por favor selecciona una foto o archivo de tu comprobante.");
+            }
+
+            $fileTmp = $_FILES['comprobante']['tmp_name'];
+            $fileName = $_FILES['comprobante']['name'];
+            $ext = strtolower(pathinfo($fileName, PATHINFO_EXTENSION));
+            $permitidos = ['jpg', 'jpeg', 'png', 'webp', 'pdf'];
+
+            if (!in_array($ext, $permitidos)) {
+                throw new Exception("Formato inválido. Sube una foto en JPG, PNG, WEBP o archivo PDF.");
+            }
+
+            $dirComp = __DIR__ . '/uploads/comprobantes/';
+            if (!is_dir($dirComp)) {
+                mkdir($dirComp, 0777, true);
+            }
+
+            $nuevoNombre = 'comp_' . preg_replace('/[^a-zA-Z0-9_-]/', '', $numeroVenta) . '_' . time() . '.' . $ext;
+            $destino = $dirComp . $nuevoNombre;
+
+            if (!move_uploaded_file($fileTmp, $destino)) {
+                throw new Exception("Error al guardar el comprobante en el servidor.");
+            }
+
+            $rutaRelativa = 'uploads/comprobantes/' . $nuevoNombre;
+            $stmtUpd = $pdo->prepare("UPDATE ventas SET estado_pago = 'Comprobante_Enviado', comprobante_pago = ? WHERE numero_venta = ?");
+            $stmtUpd->execute([$rutaRelativa, $numeroVenta]);
+
+            try {
+                $mailer = new GetsemaniMailer($pdo);
+                $destinoMail = $mailer->getCorreoNotificaciones();
+                $urlCompPublica = obtenerUrlImagen($rutaRelativa);
+
+                $clienteInfo = ['nombre' => 'Cliente Web', 'correo' => '', 'telefono' => ''];
+                if (!empty($venta['observaciones'])) {
+                    if (preg_match('/Cliente:\s*([^|]+)/i', $venta['observaciones'], $m)) $clienteInfo['nombre'] = trim($m[1]);
+                    if (preg_match('/Email:\s*([^|]+)/i', $venta['observaciones'], $m)) $clienteInfo['correo'] = trim($m[1]);
+                    if (preg_match('/Tel:\s*([^|]+)/i', $venta['observaciones'], $m)) $clienteInfo['telefono'] = trim($m[1]);
+                }
+
+                $htmlComp = plantillaHtmlComprobanteRecibido($numeroVenta, $clienteInfo, $venta['total'], $venta['metodo_pago'], $urlCompPublica);
+                $mailer->enviar($destinoMail, "Comprobante de Pago Subido: Pedido #$numeroVenta", $htmlComp);
+            } catch (Throwable $tMail) {}
+
+            echo json_encode([
+                'status' => 'success',
+                'mensaje' => '¡Comprobante recibido con éxito! Tu pago está en proceso de verificación por Getsemaní.',
+                'comprobante_url' => obtenerUrlImagen($rutaRelativa),
+                'estado_pago' => 'Comprobante_Enviado'
+            ], JSON_UNESCAPED_UNICODE);
+            break;
+
+        case 'consultar_pedido':
+            $num = trim($_GET['numero'] ?? ($_POST['numero'] ?? ''));
+            if (empty($num)) throw new Exception("Número de pedido requerido.");
+            $stmt = $pdo->prepare("SELECT numero_venta, total, subtotal, metodo_pago, estado_pago, comprobante_pago, observaciones, created_at FROM ventas WHERE numero_venta = ?");
+            $stmt->execute([$num]);
+            $v = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$v) throw new Exception("No encontramos el pedido con número: $num");
+            $v['comprobante_url'] = !empty($v['comprobante_pago']) ? obtenerUrlImagen($v['comprobante_pago']) : '';
+            echo json_encode(['status' => 'success', 'data' => $v], JSON_UNESCAPED_UNICODE);
+            break;
+
         default:
             echo json_encode([
                 'status' => 'info',
@@ -323,7 +538,11 @@ try {
                     '?action=productos&sort=vendidos',
                     '?action=productos&sort=nuevos',
                     '?action=banners',
-                    'POST ?action=crear_pedido'
+                    '?action=promociones',
+                    '?action=cuentas_pago',
+                    'POST ?action=crear_pedido',
+                    'POST ?action=subir_comprobante',
+                    '?action=consultar_pedido&numero=...'
                 ]
             ], JSON_UNESCAPED_UNICODE);
             break;

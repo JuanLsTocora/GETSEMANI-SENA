@@ -76,7 +76,10 @@ function obtenerUrlImagen($rutaRelativa) {
     $host = $_SERVER['HTTP_HOST'] ?? 'tecnicosuperiorneiva.com.co';
     $scheme = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on') ? 'https' : 'http';
     
-    return "{$scheme}://{$host}/GETSEMANI-SENA/getsemani/{$rutaLimpia}";
+    $dirActual = isset($_SERVER['SCRIPT_NAME']) ? dirname($_SERVER['SCRIPT_NAME']) : '';
+    $dirActual = rtrim(str_replace('\\', '/', $dirActual), '/. ');
+    if ($dirActual === '.') $dirActual = '';
+    return "{$scheme}://{$host}{$dirActual}/{$rutaLimpia}";
 }
 
 if (!$action) {
