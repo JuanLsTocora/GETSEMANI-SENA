@@ -112,7 +112,10 @@ require_once '../../includes/navbar.php';
                     <span id="lblModalObservaciones" class="text-dark small"></span>
                 </div>
             </div>
-            <div class="modal-footer bg-light">
+            <div class="modal-footer bg-light d-flex justify-content-between">
+                <button type="button" class="btn btn-success" id="btnImprimirModalDetalle" onclick="imprimirTicketActual()">
+                    <i class="fa-solid fa-print me-1"></i> Imprimir Ticket
+                </button>
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cerrar Detalle</button>
             </div>
         </div>
@@ -195,6 +198,18 @@ require_once '../../includes/navbar.php';
 <!-- Script de interacción de Historial de Ventas -->
 <script>
 let tablaVentas;
+let idVentaActualModal = null;
+
+function imprimirTicketVenta(idVenta) {
+    const url = `../punto_venta/ticket.php?id=${idVenta}&autoprint=1`;
+    window.open(url, '_blank', 'width=420,height=650,top=100,left=200,scrollbars=yes,status=no,toolbar=no');
+}
+
+function imprimirTicketActual() {
+    if (idVentaActualModal) {
+        imprimirTicketVenta(idVentaActualModal);
+    }
+}
 
 // Formateador de pesos colombianos (COP)
 const formateadorCOP = new Intl.NumberFormat('es-CO', {
@@ -287,6 +302,9 @@ $(document).ready(function() {
                             <button class="btn btn-sm btn-outline-dark me-1 rounded" onclick="verDetalleVenta(${row.id}, '${row.numero_venta}', '${row.created_at}', ${row.total}, '${row.observaciones || ''}')" title="Ver Detalle">
                                 <i class="fa-solid fa-eye"></i>
                             </button>
+                            <button class="btn btn-sm btn-outline-success me-1 rounded" onclick="imprimirTicketVenta(${row.id})" title="Imprimir Ticket Térmico">
+                                <i class="fa-solid fa-print"></i>
+                            </button>
                             ${botonPago}
                             ${botonAnular}
                         </div>
@@ -315,6 +333,7 @@ function limpiarFiltros() {
 
 // Cargar y mostrar modal con el detalle (MODIFICADO PARA RENDERIZAR IMÁGENES)
 function verDetalleVenta(idVenta, numeroVenta, fecha, total, observaciones) {
+    idVentaActualModal = idVenta;
     $('#lblModalNumeroVenta').text(numeroVenta);
     
     const fechaObj = new Date(fecha);

@@ -477,17 +477,29 @@ function enviarVentaBackend() {
                 const totalFormateado = formateadorCOP.format(obtenerTotalCarrito());
                 const cambioFormateado = formateadorCOP.format(datosVenta.cambio >= 0 ? datosVenta.cambio : 0);
 
+                const idVentaRegistrada = respuesta.data ? respuesta.data.id_venta : 0;
+
                 Swal.fire({
                     icon: 'success',
-                    title: '¡Venta Registrada!',
+                    title: '¡Venta Registrada Exitosamente!',
                     html: `
-                        <div class="text-start">
-                            <p class="mb-2"><strong>Número Venta:</strong> ${respuesta.data.numero_venta}</p>
-                            <p class="mb-2"><strong>Total Cobrado:</strong> ${totalFormateado}</p>
-                            <p class="mb-0"><strong>Cambio a Entregar:</strong> ${cambioFormateado}</p>
+                        <div class="text-start p-2 bg-light rounded border">
+                            <p class="mb-1"><strong>Número Venta:</strong> <span class="badge bg-dark">${respuesta.data.numero_venta}</span></p>
+                            <p class="mb-1"><strong>Total Cobrado:</strong> <span class="text-success fw-bold">${totalFormateado}</span></p>
+                            <p class="mb-0"><strong>Cambio a Entregar:</strong> <span class="text-primary fw-bold">${cambioFormateado}</span></p>
                         </div>
+                        <p class="mt-3 mb-0 text-muted small">¿Desea imprimir el comprobante térmico (80 mm)?</p>
                     `,
-                    confirmButtonColor: '#d4af37'
+                    showCancelButton: true,
+                    confirmButtonColor: '#198754',
+                    cancelButtonColor: '#6c757d',
+                    confirmButtonText: '<i class="fa-solid fa-print me-2"></i> Imprimir Ticket',
+                    cancelButtonText: '<i class="fa-solid fa-circle-check me-2"></i> Nueva Venta'
+                }).then((result) => {
+                    if (result.isConfirmed) {
+                        const urlTicket = `ticket.php?id=${idVentaRegistrada}&autoprint=1`;
+                        window.open(urlTicket, '_blank', 'width=420,height=650,top=100,left=200,scrollbars=yes,status=no,toolbar=no');
+                    }
                 });
 
                 // Limpiar terminal

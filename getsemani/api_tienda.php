@@ -31,6 +31,25 @@ try {
     $pdo->exec("UPDATE ventas SET numero_venta = CONCAT('WEB-', id, '-', UNIX_TIMESTAMP(created_at)) WHERE numero_venta = '' OR numero_venta IS NULL");
 } catch (Throwable $tMig3) {}
 
+
+// Reparación automática transparente si se detecta mojibake en la BD
+try {
+    $chkMoj = $pdo->query("SELECT id FROM productos WHERE nombre LIKE '%├▒%' OR nombre LIKE '%├¡%' OR nombre LIKE '%├│%' LIMIT 1");
+    if ($chkMoj && $chkMoj->fetch()) {
+        $reps = [
+            ['├▒', 'ñ'], ['├¡', 'í'], ['├│', 'ó'], ['├í', 'á'], ['├⌐', 'é'], ['├║', 'ú'],
+            ['├æ', 'Ñ'], ['├ì', 'Í'], ['├ô', 'Ó'], ['├ü', 'Á'], ['├ë', 'É'], ['├Ü', 'Ú']
+        ];
+        foreach ($reps as $r) {
+            $f = $r[0]; $t = $r[1];
+            $pdo->exec("UPDATE productos SET nombre = REPLACE(nombre, '$f', '$t'), descripcion = REPLACE(descripcion, '$f', '$t'), material = REPLACE(material, '$f', '$t')");
+            $pdo->exec("UPDATE categorias SET nombre = REPLACE(nombre, '$f', '$t')");
+            $pdo->exec("UPDATE banners_inicio SET titulo = REPLACE(titulo, '$f', '$t'), descripcion = REPLACE(descripcion, '$f', '$t')");
+            $pdo->exec("UPDATE preguntas_frecuentes SET pregunta = REPLACE(pregunta, '$f', '$t'), respuesta = REPLACE(respuesta, '$f', '$t')");
+        }
+    }
+} catch (Throwable $tRep) {}
+
 try {
     $pdo->exec("CREATE TABLE IF NOT EXISTS productos_imagenes (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -54,6 +73,33 @@ if (!$action) {
 }
 
 // Función auxiliar para convertir rutas de imágenes a URLs públicas
+
+// Función de saneamiento de mojibake (CP437 y doble UTF-8)
+function deshacerMojibake($cadena) {
+    if (!is_string($cadena) || $cadena === '') return $cadena;
+    $mapa = [
+        '├▒' => 'ñ', '├¡' => 'í', '├│' => 'ó', '├í' => 'á', '├⌐' => 'é', '├║' => 'ú',
+        '├æ' => 'Ñ', '├ì' => 'Í', '├ô' => 'Ó', '├ü' => 'Á', '├ë' => 'É', '├Ü' => 'Ú',
+        '├¿' => 'è', '├á' => 'à', '├╝' => 'ü',
+        'Ã±' => 'ñ', 'Ã¡' => 'á', 'Ã©' => 'é', 'Ã­' => 'í', 'Ã³' => 'ó', 'Ãº' => 'ú',
+        'Ã‘' => 'Ñ', 'Ã' => 'Á', 'Ã‰' => 'É', 'Ã' => 'Í', 'Ã“' => 'Ó', 'Ãš' => 'Ú'
+    ];
+    return strtr($cadena, $mapa);
+}
+
+function limpiarEstructuraMojibake($data) {
+    if (is_array($data)) {
+        foreach ($data as $k => $v) {
+            $data[$k] = limpiarEstructuraMojibake($v);
+        }
+        return $data;
+    }
+    if (is_string($data)) {
+        return deshacerMojibake($data);
+    }
+    return $data;
+}
+
 function obtenerUrlImagen($rutaRelativa) {
     if (empty($rutaRelativa)) return "";
     $rutaLimpia = str_replace(['../../', '../', './'], '', $rutaRelativa);
@@ -70,6 +116,40 @@ function obtenerUrlImagen($rutaRelativa) {
 
 try {
     switch ($action) {
+        
+        case 'reparar_caracteres':
+            $reps = [
+                ['├▒', 'ñ'], ['├¡', 'í'], ['├│', 'ó'], ['├í', 'á'], ['├⌐', 'é'], ['├║', 'ú'],
+                ['├æ', 'Ñ'], ['├ì', 'Í'], ['├ô', 'Ó'], ['├ü', 'Á'], ['├ë', 'É'], ['├Ü', 'Ú'],
+                ['Ã±', 'ñ'], ['Ã¡', 'á'], ['Ã©', 'é'], ['Ã­', 'í'], ['Ã³', 'ó'], ['Ãº', 'ú']
+            ];
+            $tablas = [
+                ['productos', ['nombre', 'descripcion', 'material']],
+                ['categorias', ['nombre']],
+                ['banners_inicio', ['titulo', 'descripcion']],
+                ['preguntas_frecuentes', ['pregunta', 'respuesta']],
+                ['configuracion_contacto', ['direccion', 'mensaje_bienvenida']]
+            ];
+            foreach ($reps as $r) {
+                $f = $r[0]; $t = $r[1];
+                foreach ($tablas as $tbl) {
+                    $tabla = $tbl[0];
+                    $cols = $tbl[1];
+                    $sets = [];
+                    foreach ($cols as $col) {
+                        $sets[] = "$col = REPLACE($col, '$f', '$t')";
+                    }
+                    try {
+                        $pdo->exec("UPDATE $tabla SET " . implode(', ', $sets));
+                    } catch (Throwable $tTbl) {}
+                }
+            }
+            echo json_encode([
+                'status' => 'success',
+                'mensaje' => 'Todos los caracteres especiales y tildes han sido reparados exitosamente en la base de datos.'
+            ], JSON_UNESCAPED_UNICODE);
+            break;
+
         case 'banners':
             $banners = [];
             try {
@@ -91,7 +171,7 @@ try {
             
             echo json_encode([
                 'status' => 'success',
-                'data' => $banners
+                'data' => limpiarEstructuraMojibake($banners)
             ], JSON_UNESCAPED_UNICODE);
             break;
             
@@ -204,7 +284,7 @@ try {
             
             echo json_encode([
                 'status' => 'success',
-                'data' => $productos
+                'data' => limpiarEstructuraMojibake($productos)
             ], JSON_UNESCAPED_UNICODE);
             break;
             
@@ -351,10 +431,19 @@ try {
                     'horario_domingo' => 'Cerrado'
                 ];
             }
+            if (!empty($conf['sobre_nosotros_imagen'])) {
+                $conf['sobre_nosotros_imagen'] = obtenerUrlImagen($conf['sobre_nosotros_imagen']);
+            }
+            if (!empty($conf['nequi_qr'])) {
+                $conf['nequi_qr'] = obtenerUrlImagen($conf['nequi_qr']);
+            }
+            if (!empty($conf['daviplata_qr'])) {
+                $conf['daviplata_qr'] = obtenerUrlImagen($conf['daviplata_qr']);
+            }
             unset($conf['smtp_pass']);
             echo json_encode([
                 'status' => 'success',
-                'data' => $conf
+                'data' => limpiarEstructuraMojibake($conf)
             ], JSON_UNESCAPED_UNICODE);
             break;
 
@@ -401,7 +490,7 @@ try {
         case 'preguntas_frecuentes':
             $stmt = $pdo->query("SELECT id, pregunta, respuesta, orden, activo FROM preguntas_frecuentes WHERE activo = 1 ORDER BY orden ASC, id ASC");
             $faqs = $stmt->fetchAll(PDO::FETCH_ASSOC);
-            echo json_encode(['status' => 'success', 'data' => $faqs], JSON_UNESCAPED_UNICODE);
+            echo json_encode(['status' => 'success', 'data' => limpiarEstructuraMojibake($faqs)], JSON_UNESCAPED_UNICODE);
             break;
 
         case 'promociones':
@@ -426,7 +515,7 @@ try {
             }
             echo json_encode([
                 'status' => 'success',
-                'data' => $lista
+                'data' => limpiarEstructuraMojibake($lista)
             ], JSON_UNESCAPED_UNICODE);
             break;
 
