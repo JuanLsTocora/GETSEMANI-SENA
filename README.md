@@ -59,3 +59,5 @@ Tarjetas de KPI: Monitorea en tiempo real los ingresos monetarios del día actua
 Alertas de Inventario: Si un artículo llega a un nivel crítico (5 unidades o menos), se listará en la sección inferior indicando la etiqueta de "Reabastecer". Si todo se encuentra en orden, verás un indicador verde de "¡Inventario Saludable!".
 
 Gráficas Estadísticas: Evalúa visualmente la dinámica de ingresos económicos de la última semana y analiza el gráfico circular para conocer el Top 5 de Productos Más Vendidos de tu establecimiento. (Las ventas anuladas se excluyen automáticamente para evitar gráficos alterados).
+
+Desarrollado por Juan Luis Tocora — Técnico en Desarrollo de Software.
